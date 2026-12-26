@@ -33,7 +33,7 @@ final class PictureDrag {
   private final Runnable accepted;
   private final Feedback rejected;
   private final WindowManager.LayoutParams prior = new WindowManager.LayoutParams();
-  private final boolean quick;
+
   private final Object token = new Object();
   private final Start platform;
   private Phase phase = Phase.NEW;
@@ -49,26 +49,19 @@ final class PictureDrag {
         return true;
       };
 
-  PictureDrag(
-      Ui ui,
-      FrameLayout window,
-      WindowManager wm,
-      boolean quick,
-      Runnable accepted,
-      Feedback rejected) {
-    this(ui, window, wm, quick, accepted, rejected, window::startDragAndDrop);
+  PictureDrag(Ui ui, FrameLayout window, WindowManager wm, Runnable accepted, Feedback rejected) {
+    this(ui, window, wm, accepted, rejected, window::startDragAndDrop);
   }
 
   PictureDrag(
       Ui ui,
       FrameLayout window,
       WindowManager wm,
-      boolean quick,
       Runnable accepted,
       Feedback rejected,
       Start platform) {
     this.window = window;
-    this.quick = quick;
+
     this.wm = wm;
     this.accepted = accepted;
     this.rejected = rejected;
@@ -80,22 +73,16 @@ final class PictureDrag {
     return phase != Phase.NEW && phase != Phase.FINISHED;
   }
 
-  void start(ImageView image, Sticker sticker, boolean yieldFirst) {
+  void start(ImageView image, Sticker sticker) {
     if (phase != Phase.NEW || !window.isAttachedToWindow()) return;
     prior.copyFrom((WindowManager.LayoutParams) window.getLayoutParams());
-    if (quick) {
-      // Restoring focus after a rejected drop must not reopen the IME over QQ.
-      prior.softInputMode =
-          WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
-              | WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN;
-    }
+    // Restoring focus after a rejected drop must not reopen the IME over QQ.
+    prior.softInputMode =
+        WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+            | WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN;
     source = image;
     item = sticker;
     phase = Phase.PREPARING;
-    if (!quick || !yieldFirst) {
-      launch();
-      return;
-    }
     // Allow a layout pass to publish the non-touchable window before transferring this
     // same pointer. No event is created. Early release, rotation, or a second finger cancels.
     try {
@@ -108,7 +95,7 @@ final class PictureDrag {
         window.invalidate();
       }
     } catch (RuntimeException e) {
-      finish(false, "窗口未就绪，试试立即启动");
+      finish(false, "窗口未就绪，请重新选图");
     }
   }
 
@@ -121,13 +108,13 @@ final class PictureDrag {
         else finish(false, "多指操作已取消");
         break;
       case MotionEvent.ACTION_UP:
-        finish(false, "松手过早，试试立即启动");
+        finish(false, "松手过早，请稍停再松手");
         break;
       case MotionEvent.ACTION_DOWN:
       case MotionEvent.ACTION_CANCEL:
       case MotionEvent.ACTION_POINTER_DOWN:
       case MotionEvent.ACTION_POINTER_UP:
-        finish(false, "手势中断，试试立即启动");
+        finish(false, "手势中断，请重新选图");
         break;
     }
   }
@@ -148,10 +135,9 @@ final class PictureDrag {
     if (source.getDrawable() == null
         || source.getWidth() == 0
         || source.getHeight() == 0
-        || (quick
-            && (!source.isAttachedToWindow()
-                || !source.isShown()
-                || !item.uri.toString().equals(source.getTag())))) {
+        || !source.isAttachedToWindow()
+        || !source.isShown()
+        || !item.uri.toString().equals(source.getTag())) {
       finish(false, "图片已变化，请重新选择");
       return;
     }
@@ -162,12 +148,12 @@ final class PictureDrag {
           if (event.getAction() == DragEvent.ACTION_DRAG_STARTED) return true;
           if (event.getAction() == DragEvent.ACTION_DRAG_ENDED) {
             boolean result = event.getResult();
-            window.post(() -> finish(result, quick ? "未接收，试着轻滑一点" : "目标未接收图片"));
+            window.post(() -> finish(result, "未接收，试着轻滑一点"));
             return true;
           }
           return false;
         });
-    int side = ui.dp(quick ? 58 : 92);
+    int side = ui.dp(58);
     ImageView image = source;
     View.DragShadowBuilder shadow =
         new View.DragShadowBuilder(image) {
@@ -191,11 +177,11 @@ final class PictureDrag {
     try {
       // Android may cancel the source's touch stream while transferring it. From this
       // point only the drag result can complete this attempt, never a second launch.
-      if (platform.launch(Delivery.clip(item), shadow, token, GRANTS)) {
+      ClipData content = new ClipData("表情", new String[] {item.mime}, new ClipData.Item(item.uri));
+      if (platform.launch(content, shadow, token, GRANTS)) {
         if (phase != Phase.STARTING) return;
         phase = Phase.DRAGGING;
-        if (!hidden) hideSource();
-        window.postDelayed(timeout, quick ? 4200L : 20000L);
+        window.postDelayed(timeout, 4200L);
         return;
       }
     } catch (RuntimeException e) {
@@ -204,7 +190,7 @@ final class PictureDrag {
         return;
       }
     }
-    finish(false, quick && hidden ? "未能启动，试试立即启动" : "未能启动拖放");
+    finish(false, "未能启动拖放");
   }
 
   private void hideSource() {

@@ -55,22 +55,6 @@ public class PocketTest {
   }
 
   @Test
-  public void keyboardOfferIsSingleUse() {
-    Sticker s =
-        new Sticker(
-            Uri.parse("content://media/external_primary/images/media/13"),
-            "点头",
-            "image/gif",
-            "test");
-    app.offerToKeyboard(s);
-    assertSame(s, app.takeOffer());
-    assertNull(app.takeOffer());
-    app.offerToKeyboard(s);
-    Shadows.shadowOf(Looper.getMainLooper()).idleFor(31, TimeUnit.SECONDS);
-    assertNull(app.takeOffer());
-  }
-
-  @Test
   public void mergeAcrossPages() throws Exception {
     for (int i = 0; i < 603; i++) {
       Uri uri = album.insert(Catalog.ALBUM, new ContentValues());
@@ -196,193 +180,11 @@ public class PocketTest {
     }
   }
 
-  @Test
-  public void chatHandoff() {
-    Sticker gif =
-        new Sticker(
-            Uri.parse("content://media/external_primary/images/media/99"), "猫", "image/gif", "id");
-    EditorInfo editor = new EditorInfo();
-    editor.packageName = Delivery.QQ;
-    final int[] calls = {0};
-    InputConnection connection =
-        new BaseInputConnection(new View(app), false) {
-          @Override
-          public boolean commitContent(InputContentInfo i, int flags, Bundle opts) {
-            assertEquals(gif.uri, i.getContentUri());
-            assertTrue(i.getDescription().hasMimeType("image/gif"));
-            assertEquals(InputConnection.INPUT_CONTENT_GRANT_READ_URI_PERMISSION, flags);
-            calls[0]++;
-            return true;
-          }
-        };
-    assertFalse(Delivery.attach(editor, connection, gif));
-    editor.contentMimeTypes = new String[] {"image/png"};
-    assertFalse(Delivery.attach(editor, connection, gif));
-    editor.contentMimeTypes = new String[] {"image/*"};
-    assertTrue(Delivery.attach(editor, connection, gif));
-    editor.packageName = Delivery.WECHAT;
-    assertTrue(Delivery.attach(editor, connection, gif));
-    editor.packageName = "unrelated";
-    assertFalse(Delivery.attach(editor, connection, gif));
-    assertEquals(2, calls[0]);
-    for (String name : new String[] {Delivery.QQ, Delivery.WECHAT}) {
-      Intent send = Delivery.intent(gif, name);
-      assertEquals("image/gif", send.getType());
-      assertEquals(gif.uri, send.getClipData().getItemAt(0).getUri());
-      assertTrue((send.getFlags() & Intent.FLAG_GRANT_READ_URI_PERMISSION) != 0);
-      assertEquals(name, send.getPackage());
-    }
-  }
-
-  @Test
-  public void keyboardRefusalDoesNotRetryClipboardOnQQ() {
-    Sticker sticker =
-        new Sticker(
-            Uri.parse("content://media/external_primary/images/media/12"),
-            "叼花",
-            "image/png",
-            "abc");
-    EditorInfo editor = new EditorInfo();
-    editor.packageName = Delivery.QQ;
-    final int[] writes = {0};
-    InputConnection reject =
-        new BaseInputConnection(new View(app), false) {
-          @Override
-          public boolean commitContent(InputContentInfo i, int flags, Bundle opts) {
-            writes[0]++;
-            return false;
-          }
-        };
-    assertEquals(
-        StickerKeyboard.Outcome.SHOW_OPTIONS, StickerKeyboard.handoff(editor, reject, sticker));
-    editor.contentMimeTypes = new String[] {"image/gif"};
-    assertEquals(
-        StickerKeyboard.Outcome.SHOW_OPTIONS, StickerKeyboard.handoff(editor, reject, sticker));
-    assertEquals(0, writes[0]);
-    editor.contentMimeTypes = new String[] {"image/*"};
-    assertEquals(
-        StickerKeyboard.Outcome.SHOW_OPTIONS, StickerKeyboard.handoff(editor, reject, sticker));
-    assertEquals(1, writes[0]);
-    editor.packageName = Delivery.WECHAT;
-    assertEquals(StickerKeyboard.Outcome.COPY, StickerKeyboard.handoff(editor, reject, sticker));
-    editor.packageName = "other";
-    assertEquals(StickerKeyboard.Outcome.STALE, StickerKeyboard.handoff(editor, reject, sticker));
-    assertEquals(View.DRAG_FLAG_GLOBAL | View.DRAG_FLAG_GLOBAL_URI_READ, PictureDrag.GRANTS);
-  }
-
-  @Test
-  public void qqShareKeepsClipboardAndResetsAfterClose() throws Exception {
-    try (Incoming image = image()) {
-      db.save(image, "叼花");
-    }
-    ClipboardManager clipboard = app.getSystemService(ClipboardManager.class);
-    clipboard.setPrimaryClip(ClipData.newPlainText("before", "test"));
-    ShadowSettings.setCanDrawOverlays(true);
-    var helper = Robolectric.buildService(BubbleService.class).create();
-    BubbleService service = helper.get();
-    service.onStartCommand(new Intent(), 0, 0);
-    service.expand();
-    SearchPanel panel = org.robolectric.util.ReflectionHelpers.getField(service, "panel");
-    waitFor(() -> panel.grid.getCount() == 1);
-    find(panel, TextView.class, "QQ 分享").performClick();
-    assertTrue(panel.count.getText().toString().contains("需选联系人"));
-    panel.grid.performItemClick(panel.grid.getChildAt(0), 0, 0);
-    waitFor(() -> !panel.isAttachedToWindow());
-    Intent send = Shadows.shadowOf((Application) app).getNextStartedActivity();
-    assertEquals(Intent.ACTION_SEND, send.getAction());
-    assertEquals(Delivery.QQ, send.getPackage());
-    assertEquals(db.list().get(0).uri, send.getClipData().getItemAt(0).getUri());
-    assertEquals("test", clipboard.getPrimaryClip().getItemAt(0).getText());
-    service.expand();
-    SearchPanel next = org.robolectric.util.ReflectionHelpers.getField(service, "panel");
-    assertTrue(find(next, TextView.class, "复制").isSelected());
-    helper.destroy();
-  }
-
   private boolean thumbnail(View v) {
     ImageView image = find(v, ImageView.class, null);
     return image != null
         && image.getDrawable() instanceof android.graphics.drawable.BitmapDrawable
         && ((android.graphics.drawable.BitmapDrawable) image.getDrawable()).getBitmap() != null;
-  }
-
-  private void holdTile(SearchPanel panel, boolean move) {
-    View tile = panel.grid.getChildAt(0);
-    Rect r = new Rect(0, 0, tile.getWidth(), tile.getHeight());
-    panel.offsetDescendantRectToMyCoords(tile, r);
-    long start = SystemClock.uptimeMillis();
-    MotionEvent down =
-        MotionEvent.obtain(start, start, MotionEvent.ACTION_DOWN, r.centerX(), r.centerY(), 0);
-    panel.dispatchTouchEvent(down);
-    down.recycle();
-    Shadows.shadowOf(Looper.getMainLooper())
-        .idleFor(ViewConfiguration.getLongPressTimeout() + 120, TimeUnit.MILLISECONDS);
-    assertNotNull(org.robolectric.util.ReflectionHelpers.getField(panel, "armedImage"));
-    MotionEvent tiny =
-        MotionEvent.obtain(
-            start,
-            SystemClock.uptimeMillis(),
-            MotionEvent.ACTION_MOVE,
-            r.centerX() + 1,
-            r.centerY() + 1,
-            0);
-    panel.dispatchTouchEvent(tiny);
-    tiny.recycle();
-    assertNotNull(org.robolectric.util.ReflectionHelpers.getField(panel, "armedImage"));
-    MotionEvent finish =
-        MotionEvent.obtain(
-            start,
-            SystemClock.uptimeMillis() + 20,
-            move ? MotionEvent.ACTION_MOVE : MotionEvent.ACTION_UP,
-            r.centerX(),
-            r.centerY() + (move ? 90 : 0),
-            0);
-    panel.dispatchTouchEvent(finish);
-    finish.recycle();
-    assertNull(org.robolectric.util.ReflectionHelpers.getField(panel, "armedImage"));
-  }
-
-  @Test
-  public void longPressWithoutMovingStillPreviews() throws Exception {
-    try (Incoming image = image()) {
-      db.save(image, "叼花");
-    }
-    ShadowSettings.setCanDrawOverlays(true);
-    var helper = Robolectric.buildService(BubbleService.class).create();
-    BubbleService service = helper.get();
-    service.onStartCommand(new Intent(), 0, 0);
-    service.expand();
-    SearchPanel panel = org.robolectric.util.ReflectionHelpers.getField(service, "panel");
-    waitFor(() -> panel.grid.getChildCount() == 1 && thumbnail(panel.grid.getChildAt(0)));
-    holdTile(panel, false);
-    waitFor(() -> panel.getVisibility() == View.GONE);
-    assertNull(org.robolectric.util.ReflectionHelpers.getField(service, "dragSession"));
-    assertNull(Shadows.shadowOf((Application) app).getNextStartedActivity());
-    helper.destroy();
-  }
-
-  @Test
-  public void dragGestureNeverStartsShareOrCopies() throws Exception {
-    try (Incoming image = image()) {
-      db.save(image, "叼花");
-    }
-    ClipboardManager clipboard = app.getSystemService(ClipboardManager.class);
-    clipboard.setPrimaryClip(ClipData.newPlainText("before", "unchanged"));
-    ShadowSettings.setCanDrawOverlays(true);
-    var helper = Robolectric.buildService(BubbleService.class).create();
-    BubbleService service = helper.get();
-    service.onStartCommand(new Intent(), 0, 0);
-    service.expand();
-    SearchPanel panel = org.robolectric.util.ReflectionHelpers.getField(service, "panel");
-    waitFor(() -> panel.grid.getChildCount() == 1 && thumbnail(panel.grid.getChildAt(0)));
-    holdTile(panel, true);
-    PictureDrag drag = org.robolectric.util.ReflectionHelpers.getField(service, "dragSession");
-    assertNotNull(drag);
-    Shadows.shadowOf(Looper.getMainLooper()).idleFor(21, TimeUnit.SECONDS);
-    assertFalse(drag.active());
-    assertNull(Shadows.shadowOf((Application) app).getNextStartedActivity());
-    assertEquals("unchanged", clipboard.getPrimaryClip().getItemAt(0).getText());
-    helper.destroy();
   }
 
   @Test
@@ -444,7 +246,7 @@ public class PocketTest {
     String error;
     boolean started;
 
-    DragCase(boolean quick) throws Exception {
+    DragCase() throws Exception {
       try (Incoming image = image()) {
         db.save(image, "猫");
       }
@@ -456,7 +258,6 @@ public class PocketTest {
       host.expand();
       panel = org.robolectric.util.ReflectionHelpers.getField(host, "panel");
       window = (FrameLayout) panel.getRootView();
-      find(panel, TextView.class, "点发").performClick();
       TapPage page = find(panel, TapPage.class, null);
       waitFor(() -> page.isShown() && page.getHeight() > 0 && thumbnail(page));
       focusOverlay(panel);
@@ -467,7 +268,6 @@ public class PocketTest {
               new Ui(host),
               window,
               host.getSystemService(WindowManager.class),
-              quick,
               () -> fail("No recipient in the test fixture"),
               message -> {
                 error = message;
@@ -510,9 +310,8 @@ public class PocketTest {
 
   @Test
   public void yieldThenStartOnceWhileStationary() throws Exception {
-    try (DragCase t = new DragCase(true)) {
-      assertTrue(BubbleService.yieldFirst(t.host));
-      t.drag.start(t.photo, t.sticker, true);
+    try (DragCase t = new DragCase()) {
+      t.drag.start(t.photo, t.sticker);
       assertEquals(0, t.launches);
       assertEquals(0f, t.layout().alpha, 0);
       Shadows.shadowOf(Looper.getMainLooper()).idleFor(100, TimeUnit.MILLISECONDS);
@@ -525,16 +324,16 @@ public class PocketTest {
       assertEquals(t.error, t.panel.count.getText().toString());
       t.panel.tapHint(null);
       assertFalse(t.panel.count.getText().toString().contains("未能"));
-      t.drag.start(t.photo, t.sticker, true);
+      t.drag.start(t.photo, t.sticker);
       assertEquals(1, t.launches);
     }
   }
 
   @Test
   public void earlyMoveDoesNotWaitForSlopOrLaunchTwice() throws Exception {
-    try (DragCase t = new DragCase(true)) {
+    try (DragCase t = new DragCase()) {
       t.started = true;
-      t.drag.start(t.photo, t.sticker, true);
+      t.drag.start(t.photo, t.sticker);
       t.input(MotionEvent.ACTION_MOVE);
       assertTrue(t.transparentAtLaunch);
       assertEquals(1, t.launches);
@@ -552,8 +351,8 @@ public class PocketTest {
 
   @Test
   public void releaseBeforeFrameNeverLaunchesLater() throws Exception {
-    try (DragCase t = new DragCase(true)) {
-      t.drag.start(t.photo, t.sticker, true);
+    try (DragCase t = new DragCase()) {
+      t.drag.start(t.photo, t.sticker);
       t.input(MotionEvent.ACTION_UP);
       assertTrue(t.error.contains("松手过早"));
       Shadows.shadowOf(Looper.getMainLooper()).idleFor(200, TimeUnit.MILLISECONDS);
@@ -564,8 +363,8 @@ public class PocketTest {
 
   @Test
   public void sourceReboundDuringFrameCancels() throws Exception {
-    try (DragCase t = new DragCase(true)) {
-      t.drag.start(t.photo, t.sticker, true);
+    try (DragCase t = new DragCase()) {
+      t.drag.start(t.photo, t.sticker);
       t.photo.setTag("another image");
       Shadows.shadowOf(Looper.getMainLooper()).idleFor(100, TimeUnit.MILLISECONDS);
       assertEquals(0, t.launches);
@@ -575,8 +374,8 @@ public class PocketTest {
 
   @Test
   public void cancelBeforeTransferNeverStartsAShare() throws Exception {
-    try (DragCase t = new DragCase(true)) {
-      t.drag.start(t.photo, t.sticker, true);
+    try (DragCase t = new DragCase()) {
+      t.drag.start(t.photo, t.sticker);
       t.input(MotionEvent.ACTION_CANCEL);
       Shadows.shadowOf(Looper.getMainLooper()).idleFor(200, TimeUnit.MILLISECONDS);
       assertEquals(0, t.launches);
@@ -585,47 +384,59 @@ public class PocketTest {
     }
   }
 
-  @Test
-  public void quickOverlayReopensWithoutAutoFocusAndHonorsChoice() throws Exception {
-    try (DragCase t = new DragCase(true)) {
-      assertTrue(BubbleService.yieldFirst(t.host));
-      t.host
-          .getSharedPreferences("bubble", 0)
-          .edit()
-          .putBoolean(BubbleService.YIELD_FIRST, false)
-          .apply();
-      find(t.panel, TextView.class, "收起").performClick();
-      t.host.expand();
-      SearchPanel next = org.robolectric.util.ReflectionHelpers.getField(t.host, "panel");
-      waitFor(() -> next.count.getText().toString().contains("立即启动"));
-      focusOverlay(next);
-      Shadows.shadowOf(Looper.getMainLooper()).idleFor(200, TimeUnit.MILLISECONDS);
-      assertFalse(next.query.hasFocus());
-      assertTrue(next.query.requestFocus());
-      assertTrue(next.query.hasFocus());
-      next.dismissTyping();
-      assertFalse(next.query.hasFocus());
-      assertTrue(next.isQuick());
+  private void assertSimple(View root) {
+    for (String old :
+        new String[] {"QQ 分享", "复制", "点发", "点发方式", "立即启动", "QQ", "微信", "切换输入法", "启用图片键盘（可选）"}) {
+      assertNull(old, find(root, TextView.class, old));
     }
   }
 
   @Test
-  public void immediateOrderStillAvailable() throws Exception {
-    try (DragCase t = new DragCase(true)) {
-      t.drag.start(t.photo, t.sticker, false);
+  public void overlayHasSinglePathEvenWithOldPreference() throws Exception {
+    app.getSharedPreferences("bubble", 0).edit().putBoolean("yield_first", false).commit();
+    try (DragCase t = new DragCase()) {
+      assertSimple(t.panel);
+      assertTrue(find(t.panel, TapPage.class, null).isShown());
+      assertFalse(find(t.panel, TextView.class, "上一页").isShown());
+      assertFalse(find(t.panel, TextView.class, "下一页").isShown());
+      assertFalse(t.panel.count.isShown());
+      assertFalse(t.panel.query.hasFocus());
+      assertTrue(t.panel.query.requestFocus());
+      t.panel.dismissTyping();
+      assertFalse(t.panel.query.hasFocus());
+      screenshot(t.panel, "single");
+      t.drag.start(t.photo, t.sticker);
+      assertEquals(0, t.launches);
+      Shadows.shadowOf(Looper.getMainLooper()).idleFor(90, TimeUnit.MILLISECONDS);
+      assertTrue(t.transparentAtLaunch);
       assertEquals(1, t.launches);
-      assertFalse(t.transparentAtLaunch);
       t.checkRestored();
     }
   }
 
   @Test
-  public void manualDragNeverQueuesAFrame() throws Exception {
-    try (DragCase t = new DragCase(false)) {
-      t.drag.start(t.photo, t.sticker, true);
-      assertEquals(1, t.launches);
-      assertFalse(t.transparentAtLaunch);
-      t.checkRestored();
+  public void gifDragPreservesUriAndMime() throws Exception {
+    try (DragCase t = new DragCase()) {
+      Sticker gif = new Sticker(t.sticker.uri, "猫", "image/gif", t.sticker.digest);
+      int[] attempts = {0};
+      PictureDrag drag =
+          new PictureDrag(
+              new Ui(t.host),
+              t.window,
+              t.host.getSystemService(WindowManager.class),
+              () -> fail("no real chat"),
+              reason -> {},
+              (clip, shadow, token, flags) -> {
+                attempts[0]++;
+                assertEquals("image/gif", clip.getDescription().getMimeType(0));
+                assertEquals(gif.uri, clip.getItemAt(0).getUri());
+                assertEquals(View.DRAG_FLAG_GLOBAL | View.DRAG_FLAG_GLOBAL_URI_READ, flags);
+                return false;
+              });
+      drag.start(t.photo, gif);
+      Shadows.shadowOf(Looper.getMainLooper()).idleFor(90, TimeUnit.MILLISECONDS);
+      assertEquals(1, attempts[0]);
+      assertFalse(drag.active());
     }
   }
 
@@ -642,16 +453,11 @@ public class PocketTest {
     host.onStartCommand(new Intent(), 0, 0);
     host.expand();
     SearchPanel panel = org.robolectric.util.ReflectionHelpers.getField(host, "panel");
-    waitFor(() -> panel.grid.getCount() == 1);
-    assertFalse(panel.isQuick());
-    find(panel, TextView.class, "点发").performClick();
     TapPage page = find(panel, TapPage.class, null);
     waitFor(() -> page.isShown() && page.getHeight() > 0 && thumbnail(page));
     focusOverlay(panel);
     ImageView photo = find(page, ImageView.class, null);
-    assertTrue(panel.isQuick());
-    assertTrue(host.quickMode);
-    assertFalse(panel.grid.isShown());
+    assertNull(panel.grid);
     assertTrue(photo.isAttachedToWindow());
     assertTrue(photo.hasWindowFocus());
     touchDownAt(panel, photo);
@@ -665,9 +471,8 @@ public class PocketTest {
     find(panel, TextView.class, "收起").performClick();
     host.expand();
     SearchPanel next = org.robolectric.util.ReflectionHelpers.getField(host, "panel");
-    assertTrue(next.isQuick());
-    find(next, TextView.class, "复制").performClick();
-    assertFalse(host.quickMode);
+    assertSimple(next);
+    waitFor(() -> find(next, TapPage.class, null).isShown());
     helper.destroy();
   }
 
@@ -682,7 +487,6 @@ public class PocketTest {
     host.onStartCommand(new Intent(), 0, 0);
     host.expand();
     SearchPanel panel = org.robolectric.util.ReflectionHelpers.getField(host, "panel");
-    find(panel, TextView.class, "点发").performClick();
     TapPage page = find(panel, TapPage.class, null);
     waitFor(() -> page.isShown() && page.getHeight() > 0 && thumbnail(page));
     focusOverlay(panel);
@@ -739,7 +543,6 @@ public class PocketTest {
     host.onStartCommand(new Intent(), 0, 0);
     host.expand();
     SearchPanel panel = org.robolectric.util.ReflectionHelpers.getField(host, "panel");
-    find(panel, TextView.class, "点发").performClick();
     TapPage page = find(panel, TapPage.class, null);
     waitFor(() -> page.isShown() && page.getHeight() > 0 && thumbnail(page));
     focusOverlay(panel);
@@ -766,16 +569,16 @@ public class PocketTest {
     service.expand();
     SearchPanel panel = org.robolectric.util.ReflectionHelpers.getField(service, "panel");
     assertNotNull(panel);
-    waitFor(() -> panel.grid.getCount() == 1);
+    TapPage page = find(panel, TapPage.class, null);
+    waitFor(page::isShown);
     panel.query.setText("爱莉 狗");
-    assertEquals(0, panel.grid.getCount());
+    assertTrue(panel.empty.isShown());
+    assertFalse(page.isShown());
     panel.query.setText("爱莉 猫猫");
-    assertEquals(1, panel.grid.getCount());
-    panel.grid.performItemClick(panel.grid.getChildAt(0), 0, 0);
-    waitFor(() -> app.getSystemService(ClipboardManager.class).hasPrimaryClip());
-    assertEquals(
-        "image/png",
-        app.getSystemService(ClipboardManager.class).getPrimaryClipDescription().getMimeType(0));
+    waitFor(() -> page.isShown() && thumbnail(page));
+    assertFalse(panel.empty.isShown());
+    assertSimple(panel);
+    assertEquals(db.list().get(0).uri.toString(), find(page, ImageView.class, null).getTag());
     helper.destroy();
     assertFalse(BubbleService.running);
   }
@@ -807,18 +610,14 @@ public class PocketTest {
     service.onStartCommand(new Intent(), 0, 0);
     service.expand();
     SearchPanel overlay = org.robolectric.util.ReflectionHelpers.getField(service, "panel");
-    waitFor(() -> overlay.grid.getCount() == 36);
+    waitFor(() -> find(overlay, TapPage.class, null).isShown());
+    assertSimple(overlay);
     overlay.query.setText("粉发");
-    waitFor(() -> overlay.grid.getChildCount() >= 5 && thumbnail(overlay.grid.getChildAt(4)));
-
     overlay.query.setSelection(overlay.query.length());
-    Shadows.shadowOf(Looper.getMainLooper()).idleFor(150, TimeUnit.MILLISECONDS);
-    screenshot(overlay, "floating");
-    find(overlay, TextView.class, "点发").performClick();
     TapPage quick = find(overlay, TapPage.class, null);
     waitFor(() -> quick.isShown() && quick.getHeight() > 0 && thumbnail(quick));
     waitFor(() -> thumbnail(((ViewGroup) quick.getChildAt(2)).getChildAt(4)));
-    screenshot(overlay, "quick");
+    screenshot(overlay, "floating");
     ImageView first = find(quick, ImageView.class, null);
     Object original = first.getTag();
     TextView next = find(quick, TextView.class, "下一页");
@@ -844,6 +643,7 @@ public class PocketTest {
       GridView grid = panel.grid;
       waitFor(() -> grid.getCount() == 36 && grid.getChildCount() > 6);
       waitFor(() -> thumbnail(grid.getChildAt(6)));
+      assertSimple(root);
       screenshot(root, "home");
       panel.query.setText("粉发");
       waitFor(
@@ -852,6 +652,11 @@ public class PocketTest {
                   && find(grid.getChildAt(3), ImageView.class, null).getDrawable() != null);
       screenshot(root, "search");
       Sticker s = (Sticker) grid.getItemAtPosition(0);
+      grid.performItemClick(grid.getChildAt(0), 0, 0);
+      waitFor(() -> Shadows.shadowOf(a).peekNextStartedActivity() != null);
+      Intent launched = Shadows.shadowOf(a).getNextStartedActivity();
+      assertEquals(SaveActivity.class.getName(), launched.getComponent().getClassName());
+      assertEquals(s.uri, launched.getData());
       try (var edit =
           Robolectric.buildActivity(SaveActivity.class, SaveActivity.editIntent(a, s))
               .setup()

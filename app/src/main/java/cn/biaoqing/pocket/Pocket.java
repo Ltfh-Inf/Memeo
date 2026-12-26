@@ -14,25 +14,6 @@ public final class Pocket extends Application {
   final Handler main = new Handler(Looper.getMainLooper());
   Catalog catalog;
   boolean importing;
-  private Sticker pending;
-  private long selectedAt;
-
-  void offerToKeyboard(Sticker item) {
-    pending = item;
-    selectedAt = android.os.SystemClock.elapsedRealtime();
-    main.postDelayed(
-        () -> {
-          if (pending == item) pending = null;
-        },
-        30000L);
-  }
-
-  Sticker takeOffer() {
-    Sticker result = pending;
-    pending = null;
-    return android.os.SystemClock.elapsedRealtime() - selectedAt < 30000L ? result : null;
-  }
-
   final java.util.Set<Runnable> changes = new java.util.HashSet<>();
 
   void changed() {

@@ -11,7 +11,6 @@ import android.net.Uri;
 import android.os.*;
 import android.provider.Settings;
 import android.view.*;
-import android.view.inputmethod.InputMethodManager;
 import android.widget.*;
 import java.io.InputStream;
 
@@ -32,10 +31,10 @@ public final class MainActivity extends Screen {
     TextView name = ui.text("表情口袋", 22, INK, true);
     name.setSingleLine();
     ui.fill(header, name, ui.dp(50));
-    TextView more = ui.button("•••", SOFT, INK, v -> settings());
+    TextView more = ui.button("?", SOFT, INK, v -> instructions());
     more.setPadding(0, 0, 0, 0);
     more.setSingleLine();
-    more.setContentDescription("使用说明和图片键盘");
+    more.setContentDescription("使用说明");
     header.addView(more, ui.dp(44), ui.dp(44));
     ui.gap(header, 7);
     add = ui.button("＋ 保存", VIOLET, WHITE, v -> menu());
@@ -56,14 +55,7 @@ public final class MainActivity extends Screen {
     banner.addView(toggle);
     root.addView(banner);
     ui.gap(root, 16);
-    gallery =
-        new SearchPanel(
-            this,
-            false,
-            false,
-            s -> startActivity(SaveActivity.editIntent(this, s)),
-            s -> Actions.open(this, s),
-            () -> {});
+    gallery = new SearchPanel(this);
     ui.weight(root, gallery);
     ui.root(this, root);
     status();
@@ -233,68 +225,14 @@ public final class MainActivity extends Screen {
         });
   }
 
-  private void settings() {
-    new AlertDialog.Builder(this)
-        .setTitle("表情口袋")
-        .setItems(
-            new String[] {"使用说明", "点发方式", "启用图片键盘（可选）", "切换输入法"},
-            (d, i) -> {
-              if (i == 0) instructions();
-              else if (i == 1) quickSettings();
-              else if (i == 2) keyboard();
-              else getSystemService(InputMethodManager.class).showInputMethodPicker();
-            })
-        .setNegativeButton("关闭", null)
-        .show();
-  }
-
-  private void quickSettings() {
-    new AlertDialog.Builder(this)
-        .setTitle("点发方式")
-        .setSingleChoiceItems(
-            new String[] {"先让开悬浮窗，再启动拖放（默认）", "立即启动拖放，再让开悬浮窗"},
-            BubbleService.yieldFirst(this) ? 0 : 1,
-            (dialog, choice) -> {
-              getSharedPreferences("bubble", 0)
-                  .edit()
-                  .putBoolean(BubbleService.YIELD_FIRST, choice == 0)
-                  .apply();
-              dialog.dismiss();
-              ui.toast("下次展开悬浮球时生效");
-            })
-        .setNegativeButton("取消", null)
-        .show();
-  }
-
   private void instructions() {
     new AlertDialog.Builder(this)
-        .setTitle("存图和找图")
+        .setTitle("表情口袋")
         .setMessage(
-            "在 QQ 或微信打开图片，用「其他应用打开」或系统分享选择「保存到表情口袋」，添加标签后保存。\n\n"
-                + "图片放在系统「表情包」相册。只搜本应用登记的图，移到回收站后隐藏。卸载会丢失本地标签，原图留在相册。\n\n"
-                + "打开聊天后搜索标签。选「点发」后点图片，面板让开时原地松手。请先核对下方会话，按下就开始投放，翻页只用按钮。此模式在本次悬浮球运行期间保留，锁屏重置。\n\n"
-                + "若原地点击无效，试着轻滑一点再松手，或从菜单切换「点发方式」。「QQ 分享」仍需选人。\n\n"
-                + "要尝试插入当前聊天框，可在菜单启用图片键盘。接收方决定能否贴图和是否需要确认。")
+            "保存表情时，在图片的「其他应用打开」或系统分享里选择「保存到表情口袋」。用空格分隔标签。点主页图片可编辑标签。\n\n"
+                + "确认当前聊天后，打开悬浮球搜标签。按下表情时面板会让开，原地松手即可尝试发送。若未接收，试着轻滑一点再松手。用下方按钮翻页。\n\n"
+                + "图片保存在系统「表情包」相册，删除后不再显示。卸载会移除本地标签。")
         .setPositiveButton("知道了", null)
-        .show();
-  }
-
-  private void keyboard() {
-    new AlertDialog.Builder(this)
-        .setTitle("可选的图片键盘")
-        .setMessage(
-            "在系统中启用「表情口袋 · 图片键盘」，回到 QQ 或微信聊天框，用系统输入法切换键选中它。点标签筛选，再点图片尝试插入。\n\n"
-                + "仅对 QQ 和微信提交图片，不读取聊天文字。若未接收，QQ 显示分享选项，微信尝试复制。需要打字时请点「切回打字键盘」。")
-        .setNegativeButton("取消", null)
-        .setPositiveButton(
-            "打开输入法设置",
-            (d, i) -> {
-              try {
-                startActivity(new Intent(Settings.ACTION_INPUT_METHOD_SETTINGS));
-              } catch (ActivityNotFoundException e) {
-                ui.toast("请在系统设置中搜索「输入法」");
-              }
-            })
         .show();
   }
 }

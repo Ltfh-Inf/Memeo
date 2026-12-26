@@ -12,7 +12,7 @@ final class TapPage extends LinearLayout {
   private final BubbleService host;
   private final Ui ui;
   private final TextView previous, next, number;
-  private final LinearLayout second;
+  private final LinearLayout second, pager;
   private final Cell[] cells = new Cell[6];
   private final View gutter;
   private List<Sticker> items = Collections.emptyList();
@@ -29,7 +29,7 @@ final class TapPage extends LinearLayout {
     addView(gutter, MATCH_PARENT, ui.dp(7));
     second = row(3);
     ui.weight(this, second);
-    LinearLayout pager = ui.box(false);
+    pager = ui.box(false);
     previous = ui.chip("上一页", false, v -> page(-1));
     next = ui.chip("下一页", false, v -> page(1));
     number = ui.text("", 13, MUTED, false);
@@ -70,20 +70,21 @@ final class TapPage extends LinearLayout {
     start = Math.max(0, Math.min(start, (Math.max(0, items.size() - 1) / capacity) * capacity));
     for (int i = 0; i < cells.length; i++)
       cells[i].bind(i < capacity && start + i < items.size() ? items.get(start + i) : null);
+    pager.setVisibility(items.size() > capacity ? VISIBLE : GONE);
     previous.setEnabled(start > 0);
     next.setEnabled(start + capacity < items.size());
     previous.setAlpha(previous.isEnabled() ? 1f : .38f);
     next.setAlpha(next.isEnabled() ? 1f : .38f);
     number.setText(
-        (start / capacity + 1)
-            + " / "
-            + Math.max(1, (items.size() + capacity - 1) / capacity)
-            + "  ·  请勿滑动");
+        (start / capacity + 1) + " / " + Math.max(1, (items.size() + capacity - 1) / capacity));
   }
 
   @Override
   protected void onMeasure(int width, int height) {
-    int size = MeasureSpec.getSize(height) >= ui.dp(190) ? 6 : 3;
+    int size =
+        items.size() > 3 && MeasureSpec.getSize(height) >= ui.dp(items.size() > 6 ? 190 : 144)
+            ? 6
+            : 3;
     if (size != capacity) {
       capacity = size;
       start = (start / capacity) * capacity;
@@ -122,7 +123,7 @@ final class TapPage extends LinearLayout {
         Pictures.stop(image);
         return;
       }
-      setContentDescription("点发 " + item.tags);
+      setContentDescription("发送 " + item.tags);
       badge.setVisibility("image/gif".equals(item.mime) ? VISIBLE : GONE);
       if (!item.uri.toString().equals(image.getTag()))
         Pictures.show(image, null, item.uri, 340, false);
