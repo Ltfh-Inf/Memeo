@@ -20,7 +20,7 @@ final class Catalog extends SQLiteOpenHelper {
   private final ContentResolver resolver;
 
   Catalog(Context app) {
-    super(app, "tags.db", null, 2);
+    super(app, "tags.db", null, 3);
     resolver = app.getContentResolver();
     setWriteAheadLoggingEnabled(true);
   }
@@ -30,7 +30,7 @@ final class Catalog extends SQLiteOpenHelper {
     db.execSQL(
         "CREATE TABLE tagged (id INTEGER PRIMARY KEY,digest TEXT NOT NULL,tags TEXT NOT NULL,mime"
             + " TEXT NOT NULL, uses INTEGER NOT NULL DEFAULT 0, last_used INTEGER NOT NULL DEFAULT"
-            + " 0)");
+            + " 0, description TEXT NOT NULL DEFAULT '')");
     db.execSQL("CREATE INDEX by_digest ON tagged(digest)");
   }
 
@@ -39,6 +39,9 @@ final class Catalog extends SQLiteOpenHelper {
     if (oldVersion < 2) {
       db.execSQL("ALTER TABLE tagged ADD COLUMN uses INTEGER NOT NULL DEFAULT 0");
       db.execSQL("ALTER TABLE tagged ADD COLUMN last_used INTEGER NOT NULL DEFAULT 0");
+    }
+    if (oldVersion < 3) {
+      db.execSQL("ALTER TABLE tagged ADD COLUMN description TEXT NOT NULL DEFAULT ''");
     }
   }
 
@@ -88,6 +91,7 @@ final class Catalog extends SQLiteOpenHelper {
             new Sticker(
                 ContentUris.withAppendedId(ALBUM, id),
                 c.getString(c.getColumnIndexOrThrow("tags")),
+                c.getString(c.getColumnIndexOrThrow("description")),
                 c.getString(c.getColumnIndexOrThrow("mime")),
                 c.getString(c.getColumnIndexOrThrow("digest")),
                 c.getLong(c.getColumnIndexOrThrow("uses"))));
@@ -127,27 +131,38 @@ final class Catalog extends SQLiteOpenHelper {
     }
   }
 
-  void edit(Sticker sticker, String tags) throws IOException {
+  private static ContentValues metadata(String tags, String description) throws IOException {
+    String words = Tags.join(tags);
+    String note = Tags.cleanDescription(description);
+    if (words.isEmpty() && note.isEmpty()) throw new IOException("请填写标签或描述");
+    ContentValues values = new ContentValues();
+    values.put("tags", words);
+    values.put("description", note);
+    return values;
+  }
+
+  void edit(Sticker sticker, String tags, String description) throws IOException {
     if (!exists(sticker)) throw new IOException("图片已移除或无法读取");
-    ContentValues v = new ContentValues();
-    v.put("tags", Tags.join(tags));
+    updateMetadata(sticker, metadata(tags, description));
+  }
+
+  private void updateMetadata(Sticker sticker, ContentValues values) throws IOException {
     int n =
         getWritableDatabase()
             .update(
                 "tagged",
-                v,
+                values,
                 "id=? AND digest=?",
                 new String[] {String.valueOf(id(sticker.uri)), sticker.digest});
-    if (n != 1) throw new IOException("无法更新标签");
+    if (n != 1) throw new IOException("无法更新表情信息");
   }
 
-  // Writes run serially. Keep temporarily missing rows so restoring the same MediaStore ID restores
-  // its tags.
-  boolean save(Incoming image, String tags) throws IOException {
+  boolean save(Incoming image, String tags, String description) throws IOException {
+    ContentValues row = metadata(tags, description);
     for (Sticker s : list(image.digest, false)) {
       if (!exists(s)) continue;
-      String merged = Tags.join(s.tags + " " + tags);
-      if (!s.tags.equals(merged)) edit(s, merged);
+      // The bytes are identical. Replace both fields, keeping the album URI and usage history.
+      updateMetadata(s, row);
       return false;
     }
     String name =
@@ -182,13 +197,11 @@ final class Catalog extends SQLiteOpenHelper {
       SQLiteDatabase db = getWritableDatabase();
       db.beginTransaction();
       try {
-        ContentValues row = new ContentValues();
         row.put("id", id(dest));
         row.put("digest", image.digest);
-        row.put("tags", Tags.join(tags));
         row.put("mime", image.mime);
         if (db.insertWithOnConflict("tagged", null, row, SQLiteDatabase.CONFLICT_REPLACE) == -1)
-          throw new IOException("无法登记标签");
+          throw new IOException("无法登记表情信息");
         if (Build.VERSION.SDK_INT >= 29) {
           ContentValues ready = new ContentValues();
           ready.put(IS_PENDING, 0);

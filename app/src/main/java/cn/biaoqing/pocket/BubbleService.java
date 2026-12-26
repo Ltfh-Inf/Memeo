@@ -70,7 +70,7 @@ public final class BubbleService extends Service {
         new Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.search)
             .setContentTitle("表情口袋 · 悬浮球已开启")
-            .setContentText("轻触悬浮球搜标签，拖动可调整位置")
+            .setContentText("轻触悬浮球搜标签或描述，拖动可调整位置")
             .setContentIntent(home)
             .setOngoing(true)
             .addAction(

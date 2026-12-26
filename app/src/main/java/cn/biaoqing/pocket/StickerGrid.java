@@ -186,7 +186,8 @@ final class StickerGrid extends GridView {
     public View getView(int i, View old, ViewGroup parent) {
       Tile cell = old == null ? new Tile(getContext()) : (Tile) old;
       Sticker item = getItem(i);
-      cell.setContentDescription(host == null ? item.tags : "发送 " + item.tags);
+      String label = item.tags.isEmpty() ? item.description : item.tags;
+      cell.setContentDescription(host == null ? label : "发送 " + label);
       cell.gif.setVisibility("image/gif".equals(item.mime) ? VISIBLE : GONE);
       if (!item.uri.toString().equals(cell.image.getTag()))
         Pictures.show(cell.image, null, item.uri, 340, false);

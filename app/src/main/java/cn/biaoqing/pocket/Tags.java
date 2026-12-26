@@ -20,6 +20,18 @@ final class Tags {
     return String.join(" ", split(s));
   }
 
+  static String cleanDescription(String text) {
+    // Preserve punctuation, spacing and line breaks inside the description.
+    int from = 0, to = text.length();
+    while (from < to && blank(text.charAt(from))) from++;
+    while (to > from && blank(text.charAt(to - 1))) to--;
+    return text.substring(from, to);
+  }
+
+  private static boolean blank(char c) {
+    return Character.isWhitespace(c) || Character.isSpaceChar(c);
+  }
+
   static List<Sticker> filter(List<Sticker> all, String query) {
     List<String> terms = split(key(query));
     if (terms.isEmpty()) return all;

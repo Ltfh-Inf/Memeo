@@ -4,13 +4,15 @@ import android.net.Uri;
 
 final class Sticker {
   final Uri uri;
-  final String tags, normalized, mime, digest;
+  final String tags, description, normalized, mime, digest;
   final long uses;
 
-  Sticker(Uri uri, String tags, String mime, String digest, long uses) {
+  Sticker(Uri uri, String tags, String description, String mime, String digest, long uses) {
     this.uri = uri;
     this.tags = tags;
-    this.normalized = Tags.key(tags);
+    this.description = description;
+    // A search term cannot cross the boundary between tags and prose.
+    this.normalized = Tags.key(tags + "\n" + description);
     this.mime = mime;
     this.digest = digest;
     this.uses = uses;

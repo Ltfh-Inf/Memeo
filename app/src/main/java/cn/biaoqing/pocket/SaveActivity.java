@@ -15,8 +15,8 @@ import java.util.*;
 public final class SaveActivity extends Screen {
   private Incoming image;
   private Sticker editing;
-  private TextView save, status;
-  private EditText tags;
+  private TextView save, status, requirement;
+  private EditText tags, description;
   private ImageView preview;
   private LinearLayout common, chosen;
   private HorizontalScrollView chosenStrip;
@@ -46,8 +46,8 @@ public final class SaveActivity extends Screen {
       return;
     }
     setup(edit);
-    if (state != null) tags.setText(state.getString("tags", ""));
-    load(source, edit, state == null);
+    // Both inputs have stable IDs so Android can restore an unfinished draft.
+    load(source, edit, state == null || !state.getBoolean("loadedEdit"));
   }
 
   private void setup(boolean edit) {
@@ -63,7 +63,7 @@ public final class SaveActivity extends Screen {
             });
     back.setPadding(0, 0, ui.dp(12), 0);
     header.addView(back);
-    TextView title = ui.text(edit ? "编辑标签" : "保存表情", 19, INK, true);
+    TextView title = ui.text(edit ? "编辑表情" : "保存表情", 19, INK, true);
     title.setGravity(Gravity.CENTER);
     ui.fill(header, title, ui.dp(46));
     save = ui.button("保存", VIOLET, WHITE, v -> withAlbum(this::save));
@@ -85,36 +85,64 @@ public final class SaveActivity extends Screen {
         preview,
         ui.dp(
             Math.min(
-                320, Math.max(145, getResources().getConfiguration().screenHeightDp * 34 / 100))));
+                280, Math.max(145, getResources().getConfiguration().screenHeightDp * 29 / 100))));
     ui.gap(form, 10);
     status = ui.text("正在读取图片…", 13, MUTED, false);
     status.setGravity(Gravity.CENTER);
     form.addView(status);
-    ui.gap(form, 22);
-    form.addView(ui.text("表情标签", 18, INK, true));
+    ui.gap(form, 18);
+    LinearLayout heading = ui.box(false);
+    TextView tagsLabel = ui.text("表情标签", 18, INK, true);
+    tagsLabel.setLabelFor(R.id.sticker_tags);
+    heading.addView(tagsLabel);
+    requirement = ui.text("标签和描述至少填一项", 13, MUTED, false);
+    requirement.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+    ui.fill(heading, requirement, WRAP_CONTENT);
+    form.addView(heading);
     ui.gap(form, 9);
-    tags = ui.input("输入标签，用空格或逗号隔开");
-    tags.setBackground(ui.round(WHITE, 16));
-    tags.setPadding(ui.dp(14), ui.dp(13), ui.dp(14), ui.dp(13));
-    tags.setSingleLine(false);
-    tags.setMaxLines(5);
-    tags.setMinHeight(ui.dp(54));
-
-    tags.setImeOptions(EditorInfo.IME_ACTION_DONE);
+    tags = field(R.id.sticker_tags, "用空格或逗号分隔标签", edit);
+    tags.setImeOptions(EditorInfo.IME_ACTION_NEXT);
+    tags.setNextFocusForwardId(R.id.sticker_description);
     ui.block(form, tags, WRAP_CONTENT);
     ui.gap(form, 10);
     chosen = ui.box(false);
     chosenStrip = ui.strip(chosen);
     ui.block(form, chosenStrip, ui.dp(45));
-    ui.change(tags, this::paintSelected);
+    ui.change(
+        tags,
+        () -> {
+          requirement.setTextColor(MUTED);
+          paintSelected();
+        });
     paintSelected();
-    TextView help = ui.text("用空格分隔标签，点标签可移除。", 14, MUTED, false);
-    form.addView(help);
-    ui.gap(form, 18);
     common = ui.box(true);
     form.addView(common);
+    ui.gap(form, 16);
+    TextView descriptionLabel = ui.text("图片描述", 18, INK, true);
+    descriptionLabel.setLabelFor(R.id.sticker_description);
+    form.addView(descriptionLabel);
+    ui.gap(form, 9);
+    description = field(R.id.sticker_description, "写下画面、动作或图里的文字", edit);
+    description.setGravity(Gravity.TOP | Gravity.START);
+    description.setMinLines(3);
+    description.setImeOptions(EditorInfo.IME_FLAG_NO_EXTRACT_UI);
+    ui.block(form, description, WRAP_CONTENT);
+    ui.change(description, () -> requirement.setTextColor(MUTED));
+    ui.gap(form, 12);
     ui.weight(root, scroll);
     ui.root(this, root);
+  }
+
+  private EditText field(int id, String hint, boolean edit) {
+    EditText input = ui.input(hint);
+    input.setId(id);
+    input.setEnabled(!edit);
+    input.setBackground(ui.round(WHITE, 16));
+    input.setPadding(ui.dp(14), ui.dp(13), ui.dp(14), ui.dp(13));
+    input.setSingleLine(false);
+    input.setMaxLines(6);
+    input.setMinHeight(ui.dp(54));
+    return input;
   }
 
   private void load(Uri uri, boolean edit, boolean initial) {
@@ -131,6 +159,8 @@ public final class SaveActivity extends Screen {
                 }
             if (edit && match == null) throw new IllegalStateException();
             Incoming incoming = edit ? null : Incoming.open(this, uri);
+            boolean duplicate =
+                !edit && list.stream().anyMatch(s -> s.digest.equals(incoming.digest));
             Sticker item = match;
             List<String> words = Tags.common(list);
             pocket.main.post(
@@ -144,11 +174,19 @@ public final class SaveActivity extends Screen {
                   if (initial && edit) {
                     tags.setText(item.tags);
                     tags.setSelection(tags.length());
+                    description.setText(item.description);
                   }
+                  tags.setEnabled(true);
+                  description.setEnabled(true);
                   Pictures.show(preview, edit ? null : image.file, uri, 1160, true);
                   String format =
                       (edit ? item.mime : image.mime).substring(6).toUpperCase(Locale.ROOT);
-                  status.setText(format + (edit ? "  ·  只更新标签" : "  ·  保存到系统相册「表情包」"));
+                  if (duplicate) {
+                    status.setText("图片已存在，保存会覆盖原有标签和描述");
+                    status.setTextColor(0xff94430b);
+                  } else {
+                    status.setText(format + (edit ? "  ·  仅更新标签和描述" : "  ·  保存到系统相册「表情包」"));
+                  }
                   save.setEnabled(true);
                   save.setAlpha(1f);
                   if (!words.isEmpty()) {
@@ -187,6 +225,7 @@ public final class SaveActivity extends Screen {
   }
 
   private void toggle(String tag) {
+    if (writing) return;
     List<String> values = Tags.split(tags.getText().toString());
     if (!values.removeIf(s -> Tags.key(s).equals(Tags.key(tag)))) values.add(tag);
     tags.setText(String.join(" ", values) + (values.isEmpty() ? "" : " "));
@@ -207,24 +246,26 @@ public final class SaveActivity extends Screen {
   private void save() {
     if (writing || image == null && editing == null) return;
     String words = Tags.join(tags.getText().toString());
-    if (words.isEmpty()) {
-      tags.setError("请至少添加一个标签");
-      tags.requestFocus();
+    String note = Tags.cleanDescription(description.getText().toString());
+    if (words.isEmpty() && note.isEmpty()) {
+      requirement.setTextColor(0xffb13033);
+      ui.toast("请填写标签或描述");
       return;
     }
     writing = true;
     save.setEnabled(false);
     save.setText("保存中");
     tags.setEnabled(false);
+    description.setEnabled(false);
     pocket.writes.execute(
         () -> {
           try {
             boolean inserted = false;
-            if (editing != null) pocket.catalog.edit(editing, words);
-            else inserted = pocket.catalog.save(image, words);
+            if (editing != null) pocket.catalog.edit(editing, words, note);
+            else inserted = pocket.catalog.save(image, words, note);
             if (image != null) image.close();
             pocket.changed();
-            String msg = editing != null ? "标签已更新" : inserted ? "已保存到「表情包」相册" : "图片已存在，已合并标签";
+            String msg = editing != null ? "表情信息已更新" : inserted ? "已保存到「表情包」相册" : "图片已存在，已覆盖标签和描述";
             pocket.main.post(
                 () -> {
                   if (!isDestroyed()) {
@@ -241,6 +282,7 @@ public final class SaveActivity extends Screen {
                     return;
                   }
                   tags.setEnabled(true);
+                  description.setEnabled(true);
                   save.setEnabled(true);
                   save.setText("保存");
                   status.setText("保存失败，请检查图片是否存在和相册可用空间");
@@ -251,7 +293,7 @@ public final class SaveActivity extends Screen {
 
   @Override
   protected void onSaveInstanceState(Bundle out) {
-    if (tags != null) out.putString("tags", tags.getText().toString());
+    out.putBoolean("loadedEdit", editing != null);
     super.onSaveInstanceState(out);
   }
 

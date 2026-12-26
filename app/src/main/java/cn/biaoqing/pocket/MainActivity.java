@@ -48,7 +48,7 @@ public final class MainActivity extends Screen {
     state = ui.text("", 16, WHITE, true);
     title.addView(state);
     ui.gap(title, 5);
-    title.addView(ui.text("聊天时轻触图标搜标签", 13, 0xffd9d5f1, false));
+    title.addView(ui.text("轻触悬浮球搜标签或描述", 13, 0xffd9d5f1, false));
     ui.fill(banner, title, WRAP_CONTENT);
     ui.gap(banner, 5);
     toggle = ui.button("开启", GOLD, INK, v -> changeBubble());
@@ -153,7 +153,7 @@ public final class MainActivity extends Screen {
     new AlertDialog.Builder(this)
         .setTitle("保存表情")
         .setItems(
-            new String[] {"选一张图片并添加标签", "导入表情口袋标签包（ZIP）"},
+            new String[] {"选图并填写标签或描述", "导入表情包（ZIP）"},
             (d, i) -> {
               Intent open =
                   new Intent(Intent.ACTION_OPEN_DOCUMENT)
@@ -183,8 +183,8 @@ public final class MainActivity extends Screen {
               .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));
     } else if (code == PACK) {
       new AlertDialog.Builder(this)
-          .setTitle("导入带标签的表情？")
-          .setMessage("包里的原图会保存到系统「表情包」相册。同一张已登记图片只合并标签。请保留此页面直到导入结束。")
+          .setTitle("导入表情包？")
+          .setMessage("包里的原图会保存到系统「表情包」相册。重复图片的标签和描述会被包里的内容覆盖，留空的字段也会清空。请保留此页面直到导入结束。")
           .setNegativeButton("取消", null)
           .setPositiveButton("导入", (d, i) -> withAlbum(() -> importPack(uri)))
           .show();
@@ -203,17 +203,16 @@ public final class MainActivity extends Screen {
           try (InputStream raw = app.getContentResolver().openInputStream(uri)) {
             PocketArchive.read(
                 raw,
-                (in, name, tags, hash, index, total) -> {
+                (in, name, tags, description, hash, index, total) -> {
                   try (Incoming item = Incoming.read(app, in)) {
-                    if (!hash.equals(item.digest) || Tags.join(tags).isEmpty())
-                      throw new java.io.IOException("文件与标签不匹配");
-                    if (app.catalog.save(item, tags)) stats[0]++;
+                    if (!hash.equals(item.digest)) throw new java.io.IOException("文件与索引不匹配");
+                    if (app.catalog.save(item, tags, description)) stats[0]++;
                     else stats[1]++;
                   }
                 });
-            result = "新增 " + stats[0] + " 张，合并 " + stats[1] + " 张";
+            result = "新增 " + stats[0] + " 张，更新 " + stats[1] + " 张";
           } catch (Exception e) {
-            result = "导入已停止，已处理 " + (stats[0] + stats[1]) + " 张。请检查标签包和存储空间";
+            result = "导入已停止，已处理 " + (stats[0] + stats[1]) + " 张。请检查表情包和存储空间";
           }
           final String message = result;
           app.main.post(
@@ -229,10 +228,10 @@ public final class MainActivity extends Screen {
     new AlertDialog.Builder(this)
         .setTitle("表情口袋")
         .setMessage(
-            "保存表情时，在图片的「其他应用打开」或系统分享里选择「保存到表情口袋」。用空格分隔标签。点主页图片可编辑标签。\n\n"
+            "保存表情时，在图片的「其他应用打开」或系统分享里选择「保存到表情口袋」。标签和描述至少填一项。多个标签用空格分隔。点主页图片可编辑。重复保存会覆盖原有标签和描述。\n\n"
                 + "点悬浮球查看常用标签和最常用的 12"
-                + " 张表情。点标签或输入关键词筛选，收起键盘可查看完整面板。点「上一页」或「下一页」翻页。确认会话后按下图片，等面板让开再松手。若未接收，试着轻滑一点再松手。\n\n"
-                + "图片保存在系统「表情包」相册，删除后不再显示。卸载会移除本地标签。")
+                + " 张表情。关键词会同时搜索标签和描述，多个词用空格分开。收起键盘可查看完整面板。点「上一页」或「下一页」翻页。确认会话后按下图片，等面板让开再松手。若未接收，试着轻滑一点再松手。\n\n"
+                + "图片保存在系统「表情包」相册，删除后不再显示。卸载会移除本地标签和描述。")
         .setPositiveButton("知道了", null)
         .show();
   }

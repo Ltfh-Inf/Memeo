@@ -15,6 +15,7 @@ import java.nio.file.Files;
 import java.util.*;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
+import java.util.zip.*;
 import org.junit.*;
 import org.junit.runner.RunWith;
 import org.robolectric.*;
@@ -110,8 +111,8 @@ public class PocketTest {
   @Test
   public void lifecycle() throws Exception {
     try (Incoming image = image()) {
-      assertTrue(db.save(image, "爱莉希雅 猫猫"));
-      assertFalse(db.save(image, "猫猫，开心"));
+      assertTrue(db.save(image, "爱莉希雅 猫猫", ""));
+      assertFalse(db.save(image, "猫猫，开心", ""));
     }
     assertEquals(1, album.rows.size());
     assertEquals("Pictures/表情包/", album.rows.get(1L).getAsString("relative_path"));
@@ -119,10 +120,10 @@ public class PocketTest {
     assertArrayEquals(png, Files.readAllBytes(album.file(1).toPath()));
     assertEquals(1, db.list().size());
     Sticker s = db.list().get(0);
-    assertEquals("爱莉希雅 猫猫 开心", s.tags);
-    assertEquals(1, Tags.filter(db.list(), "猫 爱莉").size());
-    assertTrue(Tags.filter(db.list(), "爱莉 生气").isEmpty());
-    db.edit(s, "Hi #hi Hi，猫猫 爱莉希雅");
+    assertEquals("猫猫 开心", s.tags);
+    assertEquals(1, Tags.filter(db.list(), "猫 开心").size());
+    assertTrue(Tags.filter(db.list(), "爱莉").isEmpty());
+    db.edit(s, "Hi #hi Hi，猫猫 爱莉希雅", "");
     assertEquals("Hi 猫猫 爱莉希雅", db.list().get(0).tags);
     assertEquals(1, Tags.filter(db.list(), "hI 猫").size());
     assertEquals(0, Tags.filter(db.list(), "png").size());
@@ -138,10 +139,237 @@ public class PocketTest {
   }
 
   @Test
+  public void identicalFileReplacesBothFieldsWithoutResettingUsage() throws Exception {
+    try (Incoming original = image();
+        Incoming duplicate = image()) {
+      assertTrue(db.save(original, "猫猫 开心", "这是一条旧描述"));
+      Sticker first = db.list().get(0);
+      db.recordUse(first);
+      assertFalse(db.save(duplicate, "", "　躲在被窝里，\n只露出眼睛！  "));
+      Sticker second = db.list().get(0);
+      assertEquals(first.uri, second.uri);
+      assertEquals("", second.tags);
+      assertEquals("躲在被窝里，\n只露出眼睛！", second.description);
+      assertTrue(Tags.filter(db.list(), "猫猫").isEmpty());
+      assertTrue(Tags.filter(db.list(), "旧描述").isEmpty());
+      assertEquals(1, Tags.filter(db.list(), "被窝 眼睛").size());
+      assertThrows(IOException.class, () -> db.save(duplicate, "， #", "  \n　"));
+      assertThrows(IOException.class, () -> db.edit(second, "", "　\t"));
+      assertEquals(second.description, db.list().get(0).description);
+      assertFalse(db.save(duplicate, "探头，探头", ""));
+      db.close();
+      Sticker last = db.list().get(0);
+      assertEquals("探头", last.tags);
+      assertEquals("", last.description);
+      assertEquals(first.uri, last.uri);
+      assertEquals(1, last.uses);
+      assertEquals(1, album.rows.size());
+      assertArrayEquals(png, Files.readAllBytes(album.file(1).toPath()));
+    }
+  }
+
+  @Test
+  public void oldDatabaseGetsEmptyDescriptionWithoutLosingHistory() throws Exception {
+    try (android.database.sqlite.SQLiteDatabase old =
+        app.openOrCreateDatabase("tags.db", Context.MODE_PRIVATE, null)) {
+      old.execSQL(
+          "CREATE TABLE tagged (id INTEGER PRIMARY KEY,digest TEXT NOT NULL,tags TEXT NOT NULL,mime"
+              + " TEXT NOT NULL,uses INTEGER NOT NULL DEFAULT 0,last_used INTEGER NOT NULL DEFAULT"
+              + " 0)");
+      old.execSQL("INSERT INTO tagged VALUES(1,'legacy','老标签','image/png',17,321)");
+      old.setVersion(2);
+    }
+    album.insert(Catalog.ALBUM, new ContentValues());
+    Files.write(album.file(1).toPath(), png);
+    Sticker old = db.list().get(0);
+    assertEquals("老标签", old.tags);
+    assertEquals("", old.description);
+    assertEquals(17, old.uses);
+    db.edit(old, old.tags, "旧图也能补写描述");
+    db.close();
+    assertEquals(17, Tags.filter(db.list(), "老标签 补写").get(0).uses);
+  }
+
+  @Test
+  public void bothSearchSurfacesMatchEitherFieldAndKeepAllTerms() throws Exception {
+    addBatch(4);
+    List<Sticker> items = db.list();
+    db.edit(items.get(0), "猫猫 偷看", "");
+    db.edit(items.get(1), "", "小狗趴着偷看，Ｈｉ！");
+    db.edit(items.get(2), "猫猫", "躲在被窝里偷看");
+    db.edit(items.get(3), "偷看", "偷看了一眼");
+    List<Sticker> saved = db.list();
+    assertEquals(4, Tags.filter(saved, "偷看").size());
+    assertEquals(2, Tags.filter(saved, "猫猫 偷看").size());
+    assertEquals(1, Tags.filter(saved, "猫猫 被窝").size());
+    assertEquals(1, Tags.filter(saved, "hi").size());
+    assertTrue(Tags.filter(saved, "猫猫 趴着").isEmpty());
+    assertTrue(Tags.filter(saved, "猫躲").isEmpty());
+    assertFalse(Tags.common(saved).contains("躲在被窝里偷看"));
+    ShadowSettings.setCanDrawOverlays(true);
+    var helper = Robolectric.buildService(BubbleService.class).create();
+    BubbleService service = helper.get();
+    service.onStartCommand(new Intent(), 0, 0);
+    service.expand();
+    SearchPanel floating = org.robolectric.util.ReflectionHelpers.getField(service, "panel");
+    try (var controller = Robolectric.buildActivity(MainActivity.class).setup().visible()) {
+      SearchPanel home =
+          find(controller.get().findViewById(android.R.id.content), SearchPanel.class, null);
+      for (SearchPanel panel : new SearchPanel[] {home, floating}) {
+        waitFor(() -> panel.grid.getCount() == 4);
+        panel.query.setText("偷看");
+        assertEquals(4, panel.grid.getCount());
+        panel.query.setText("猫猫 被窝");
+        assertEquals(1, panel.grid.getCount());
+        assertEquals(items.get(2).uri, ((Sticker) panel.grid.getItemAtPosition(0)).uri);
+        panel.query.setText("小狗");
+        assertEquals(1, panel.grid.getCount());
+        assertEquals(items.get(1).uri, ((Sticker) panel.grid.getItemAtPosition(0)).uri);
+      }
+    } finally {
+      helper.destroy();
+    }
+  }
+
+  @Test
+  public void descriptionOnlyFromShareAndEditWithDraftRestore() throws Exception {
+    ContentValues values = new ContentValues();
+    values.put("mime_type", "image/png");
+    Uri source = album.insert(Catalog.ALBUM, values);
+    Files.write(album.file(1).toPath(), png);
+    Intent share =
+        new Intent(Intent.ACTION_SEND).setType("image/png").putExtra(Intent.EXTRA_STREAM, source);
+    try (var controller = Robolectric.buildActivity(SaveActivity.class, share).setup().visible()) {
+      SaveActivity activity = controller.get();
+      View root = activity.findViewById(android.R.id.content);
+      TextView save = find(root, TextView.class, "保存");
+      EditText tags = activity.findViewById(R.id.sticker_tags);
+      EditText note = activity.findViewById(R.id.sticker_description);
+      waitFor(save::isEnabled);
+      tags.setText("， #");
+      note.setText("　\n  ");
+      save.performClick();
+      assertFalse(activity.isFinishing());
+      assertTrue(db.list().isEmpty());
+      tags.setText("");
+      note.setText("猫猫躲在被窝里偷看");
+      save.performClick();
+      waitFor(activity::isFinishing);
+    }
+    Sticker item = db.list().get(0);
+    assertEquals("", item.tags);
+    assertEquals("猫猫躲在被窝里偷看", item.description);
+    try (var controller =
+        Robolectric.buildActivity(SaveActivity.class, SaveActivity.editIntent(app, item))
+            .setup()
+            .visible()) {
+      EditText note = controller.get().findViewById(R.id.sticker_description);
+      waitFor(note::isEnabled);
+      assertEquals(item.description, note.getText().toString());
+      note.setText("没睡醒，揉眼睛");
+      controller.recreate();
+      SaveActivity activity = controller.get();
+      EditText draft = activity.findViewById(R.id.sticker_description);
+      waitFor(draft::isEnabled);
+      assertEquals("没睡醒，揉眼睛", draft.getText().toString());
+      EditText tags = activity.findViewById(R.id.sticker_tags);
+      tags.setText("猫猫 起床");
+      TextView save = find(activity.findViewById(android.R.id.content), TextView.class, "保存");
+      save.performClick();
+      waitFor(activity::isFinishing);
+    }
+    assertEquals(1, Tags.filter(db.list(), "起床 揉眼").size());
+    assertTrue(Tags.filter(db.list(), "被窝").isEmpty());
+  }
+
+  @Test
+  public void saveScreenWarnsBeforeOverwritingAnIdenticalFile() throws Exception {
+    File sample = new File("../../表情/bili_poster-1797698371822.gif");
+    ContentValues values = new ContentValues();
+    String type = sample.isFile() ? "image/gif" : "image/png";
+    values.put("mime_type", type);
+    Uri source = album.insert(Catalog.ALBUM, values);
+    Files.write(
+        album.file(1).toPath(), sample.isFile() ? Files.readAllBytes(sample.toPath()) : png);
+    Intent open = new Intent(Intent.ACTION_VIEW).setDataAndType(source, type);
+    for (int attempt = 0; attempt < 2; attempt++) {
+      try (var controller = Robolectric.buildActivity(SaveActivity.class, open).setup().visible()) {
+        SaveActivity a = controller.get();
+        View root = a.findViewById(android.R.id.content);
+        TextView save = find(root, TextView.class, "保存");
+        waitFor(() -> save.isEnabled() && find(root, ImageView.class, null).getDrawable() != null);
+        EditText tags = a.findViewById(R.id.sticker_tags);
+        EditText note = a.findViewById(R.id.sticker_description);
+        assertEquals("", tags.getText().toString());
+        assertEquals("", note.getText().toString());
+        TextView warning = find(root, TextView.class, "图片已存在，保存会覆盖原有标签和描述");
+        if (attempt == 0) {
+          assertNull(warning);
+          note.setText("粉头发的女孩举起双手，眼睛里冒出爱心");
+          Shadows.shadowOf(Looper.getMainLooper()).idleFor(100, TimeUnit.MILLISECONDS);
+          screenshot(root, "save-description");
+        } else {
+          assertNotNull(warning);
+          tags.setText("爱莉 喜欢");
+          Shadows.shadowOf(Looper.getMainLooper()).idleFor(100, TimeUnit.MILLISECONDS);
+          screenshot(root, "replace");
+        }
+        save.performClick();
+        waitFor(a::isFinishing);
+        assertEquals(1, db.list().size());
+      }
+    }
+    assertEquals(2, album.rows.size());
+    assertEquals("爱莉 喜欢", db.list().get(0).tags);
+    assertEquals("", db.list().get(0).description);
+  }
+
+  @Test
+  public void archiveCanReplaceTagsWithDescriptionOnly() throws Exception {
+    ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+    try (Incoming item = image();
+        ZipOutputStream zip = new ZipOutputStream(bytes)) {
+      db.save(item, "旧标签", "旧描述");
+      org.json.JSONObject entry =
+          new org.json.JSONObject()
+              .put("file", "sticker.png")
+              .put("description", "猫猫在被窝里偷看")
+              .put("sha256", item.digest);
+      org.json.JSONObject manifest =
+          new org.json.JSONObject()
+              .put("version", 1)
+              .put("items", new org.json.JSONArray().put(entry));
+      zip.putNextEntry(new ZipEntry("pocket.json"));
+      zip.write(manifest.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+      zip.closeEntry();
+      CRC32 crc = new CRC32();
+      crc.update(png);
+      ZipEntry image = new ZipEntry("sticker.png");
+      image.setMethod(ZipEntry.STORED);
+      image.setSize(png.length);
+      image.setCrc(crc.getValue());
+      zip.putNextEntry(image);
+      zip.write(png);
+      zip.closeEntry();
+    }
+    PocketArchive.read(
+        new ByteArrayInputStream(bytes.toByteArray()),
+        (stream, name, tags, description, digest, index, total) -> {
+          try (Incoming item = Incoming.read(app, stream)) {
+            assertEquals(item.digest, digest);
+            assertFalse(db.save(item, tags, description));
+          }
+        });
+    assertEquals("", db.list().get(0).tags);
+    assertEquals("猫猫在被窝里偷看", db.list().get(0).description);
+    assertEquals(1, album.rows.size());
+  }
+
+  @Test
   public void failedPublicationRollsBack() throws Exception {
     album.failPublish = true;
     try (Incoming image = image()) {
-      assertThrows(IOException.class, () -> db.save(image, "猫"));
+      assertThrows(IOException.class, () -> db.save(image, "猫", ""));
     }
     assertTrue(db.list().isEmpty());
     assertEquals(0, album.rows.size());
@@ -293,7 +521,7 @@ public class PocketTest {
 
     DragCase() throws Exception {
       try (Incoming image = image()) {
-        db.save(image, "猫");
+        db.save(image, "猫", "");
       }
       sticker = db.list().get(0);
       ShadowSettings.setCanDrawOverlays(true);
@@ -464,7 +692,7 @@ public class PocketTest {
   @Test
   public void gifDragPreservesUriAndMime() throws Exception {
     try (DragCase t = new DragCase()) {
-      Sticker gif = new Sticker(t.sticker.uri, "猫", "image/gif", t.sticker.digest, 0);
+      Sticker gif = new Sticker(t.sticker.uri, "猫", "", "image/gif", t.sticker.digest, 0);
       int[] attempts = {0};
       PictureDrag drag =
           new PictureDrag(
@@ -490,7 +718,7 @@ public class PocketTest {
   @Test
   public void quickStartsDuringDownWithoutShareOrClipboard() throws Exception {
     try (Incoming img = image()) {
-      db.save(img, "猫");
+      db.save(img, "猫", "");
     }
     ClipboardManager cm = app.getSystemService(ClipboardManager.class);
     cm.setPrimaryClip(ClipData.newPlainText("before", "unchanged"));
@@ -608,7 +836,7 @@ public class PocketTest {
   @Test
   public void quickNeverHandsOffAStaleImage() throws Exception {
     try (Incoming img = image()) {
-      db.save(img, "猫");
+      db.save(img, "猫", "");
     }
     ShadowSettings.setCanDrawOverlays(true);
     var helper = Robolectric.buildService(BubbleService.class).create();
@@ -632,7 +860,7 @@ public class PocketTest {
   @Test
   public void bubbleStaysCenteredWhileFocusingSearch() throws Exception {
     try (Incoming img = image()) {
-      db.save(img, "猫猫");
+      db.save(img, "猫猫", "");
     }
     ShadowSettings.setCanDrawOverlays(true);
     var helper = Robolectric.buildService(BubbleService.class).create();
@@ -683,7 +911,7 @@ public class PocketTest {
   @Test
   public void floatingSearch() throws Exception {
     try (Incoming image = image()) {
-      db.save(image, "爱莉希雅 猫猫");
+      db.save(image, "爱莉希雅 猫猫", "");
     }
     ShadowSettings.setCanDrawOverlays(true);
     var helper = Robolectric.buildService(BubbleService.class).create();
@@ -737,6 +965,7 @@ public class PocketTest {
     assertEquals(8, list.size());
     assertEquals(0, list.get(7).uses);
     assertEquals("老图", list.get(7).tags);
+    assertEquals("", list.get(7).description);
     assertEquals(first, list.get(7).uri);
     assertEquals(8, ContentUris.parseId(list.get(0).uri));
     db.recordUse(list.get(7));
@@ -1026,10 +1255,11 @@ public class PocketTest {
     try (InputStream input = new FileInputStream(pack)) {
       PocketArchive.read(
           input,
-          (stream, name, tags, digest, index, total) -> {
+          (stream, name, tags, description, digest, index, total) -> {
             try (Incoming incoming = Incoming.read(app, stream)) {
               assertEquals(digest, incoming.digest);
-              assertTrue(db.save(incoming, tags));
+              assertEquals("", description);
+              assertTrue(db.save(incoming, tags, description));
               assertArrayEquals(
                   Files.readAllBytes(new File("../../表情", name).toPath()),
                   Files.readAllBytes(album.file(index).toPath()));
@@ -1138,6 +1368,9 @@ public class PocketTest {
             () ->
                 find(editRoot, TextView.class, "保存").isEnabled()
                     && find(editRoot, ImageView.class, null).getDrawable() != null);
+        EditText note = edit.get().findViewById(R.id.sticker_description);
+        note.setText("粉头发的女孩举起双手，眼睛里冒出爱心");
+        Shadows.shadowOf(Looper.getMainLooper()).idleFor(150, TimeUnit.MILLISECONDS);
         screenshot(editRoot, "edit");
       }
     }
