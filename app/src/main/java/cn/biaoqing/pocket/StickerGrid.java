@@ -13,9 +13,9 @@ import java.util.*;
 
 /** Recycle thumbnails in both the editor and the floating picker. */
 final class StickerGrid extends GridView {
-  private static final int COLUMNS = 3, ROWS = 4;
+  private static final int COLUMNS = 3, ROWS = 3;
   static final int PAGER_HEIGHT = 48;
-  private static final int PAGE_SIZE = COLUMNS * ROWS;
+  static final int PAGE_SIZE = COLUMNS * ROWS;
   private static final int GAP = 7;
   final LinearLayout pager;
   private final TextView previous, next, number;
@@ -105,7 +105,7 @@ final class StickerGrid extends GridView {
     int side = (width - (COLUMNS - 1) * ui.dp(GAP)) / COLUMNS;
     // Compute the cell size from a full page, independent of filtering and the IME.
     int limit = (maxHeight - ui.dp(PAGER_HEIGHT) - (ROWS - 1) * getVerticalSpacing()) / ROWS;
-    // A tap before the album query completes must anchor to the initial 12-cell layout.
+    // A tap before the album query completes must anchor to the initial full-page layout.
     int rows = loading ? ROWS : visibleRows();
     int content = rows * Math.max(1, Math.min(side, limit)) + (rows - 1) * getVerticalSpacing();
     if (results.isEmpty()) return Math.max(ui.dp(84), content);

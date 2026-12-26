@@ -687,11 +687,11 @@ public class PocketTest {
   @Test
   public void localCancellationKeepsSecondPageEvenIfSourceEndIsDelayed() throws Exception {
     try (DragCase t = new DragCase()) {
-      addBatch(18);
+      addBatch(15);
       StickerGrid grid = t.panel.grid;
       t.panel.query.setText("猫");
       t.panel.refresh();
-      waitFor(() -> grid.pager.isShown() && allLoaded(grid, 12));
+      waitFor(() -> grid.pager.isShown() && allLoaded(grid, 9));
       find(t.panel, TextView.class, "下一页").performClick();
       waitFor(() -> allLoaded(grid, 7));
       long pageStart = grid.getItemIdAtPosition(0);
@@ -1131,7 +1131,7 @@ public class PocketTest {
 
   @Test
   public void holdingThenSlidingPreviewsWithoutSending() throws Exception {
-    addBatch(12);
+    addBatch(9);
     ShadowSettings.setCanDrawOverlays(true);
     var helper = Robolectric.buildService(BubbleService.class).create();
     BubbleService host = helper.get();
@@ -1140,12 +1140,12 @@ public class PocketTest {
     SearchPanel panel = org.robolectric.util.ReflectionHelpers.getField(host, "panel");
     StickerGrid grid = panel.grid;
     focusOverlay(panel);
-    waitFor(() -> allLoaded(grid, 12));
+    waitFor(() -> allLoaded(grid, 9));
     View root = panel.getRootView();
     StickerPreview popup = find(root, StickerPreview.class, null);
     ImageView big = find(popup, ImageView.class, null);
     View first = grid.getChildAt(0);
-    View last = grid.getChildAt(11);
+    View last = grid.getChildAt(8);
     touchAt(root, first, MotionEvent.ACTION_DOWN);
     touchAt(root, first, MotionEvent.ACTION_MOVE, 1);
     assertNull(org.robolectric.util.ReflectionHelpers.getField(host, "dragSession"));
@@ -1161,7 +1161,7 @@ public class PocketTest {
     Shadows.shadowOf(Looper.getMainLooper()).idleFor(80, TimeUnit.MILLISECONDS);
     assertNull(first.getForeground());
     assertNotNull(last.getForeground());
-    assertEquals(((Sticker) grid.getItemAtPosition(11)).uri.toString(), big.getTag());
+    assertEquals(((Sticker) grid.getItemAtPosition(8)).uri.toString(), big.getTag());
     assertTrue(bounds(root).contains(bounds(big)));
     assertTrue(bounds(big).bottom <= bounds(last).top);
     touchAt(root, panel.query, MotionEvent.ACTION_MOVE);
@@ -1192,7 +1192,7 @@ public class PocketTest {
     SearchPanel panel = org.robolectric.util.ReflectionHelpers.getField(host, "panel");
     openResults(panel);
     panel.query.setText("猫猫");
-    waitFor(() -> allLoaded(panel.grid, 12) && panel.grid.pager.isShown());
+    waitFor(() -> allLoaded(panel.grid, 9) && panel.grid.pager.isShown());
     View window = panel.getRootView();
     keyboardInset(window, 40);
     StickerPreview popup = find(window, StickerPreview.class, null);
@@ -1305,9 +1305,9 @@ public class PocketTest {
     SearchPanel panel = org.robolectric.util.ReflectionHelpers.getField(host, "panel");
     openResults(panel);
     StickerGrid grid = panel.grid;
-    waitFor(() -> allLoaded(grid, 12));
+    waitFor(() -> allLoaded(grid, 9));
     View window = panel.getRootView();
-    View last = grid.getChildAt(11);
+    View last = grid.getChildAt(8);
     Rect fixed = bounds(last);
     keyboardInset(window, 40);
     assertEquals(fixed, bounds(last));
@@ -1338,23 +1338,25 @@ public class PocketTest {
     service.expand();
     SearchPanel panel = org.robolectric.util.ReflectionHelpers.getField(service, "panel");
     StickerGrid grid = panel.grid;
-    waitFor(() -> allLoaded(grid, 12));
-    long[] expected = {1, 4, 2, 17, 16, 15, 14, 13, 12, 11, 10, 9};
-    for (int i = 0; i < 12; i++) assertEquals(expected[i], grid.getItemIdAtPosition(i));
+    waitFor(() -> allLoaded(grid, 9));
+    long[] expected = {1, 4, 2, 17, 16, 15, 14, 13, 12};
+    for (int i = 0; i < expected.length; i++)
+      assertEquals(expected[i], grid.getItemIdAtPosition(i));
     assertTrue(grid.pager.isShown());
     find(panel, TextView.class, "下一页").performClick();
-    waitFor(() -> allLoaded(grid, 4));
-    for (int i = 0; i < 4; i++) assertEquals(8 - i, grid.getItemIdAtPosition(i));
+    waitFor(() -> allLoaded(grid, 7));
+    for (int i = 0; i < 7; i++) assertEquals(11 - i, grid.getItemIdAtPosition(i));
     assertTrue(find(panel, TextView.class, "2 / 2").isShown());
     panel.query.setText("猫猫");
-    waitFor(() -> allLoaded(grid, 12) && grid.pager.isShown());
+    waitFor(() -> allLoaded(grid, 9) && grid.pager.isShown());
     assertEquals(1, grid.getItemIdAtPosition(0));
     find(panel, TextView.class, "下一页").performClick();
-    waitFor(() -> allLoaded(grid, 4));
+    waitFor(() -> allLoaded(grid, 7));
     panel.query.setText("");
-    waitFor(() -> allLoaded(grid, 12) && grid.pager.isShown());
+    waitFor(() -> allLoaded(grid, 9) && grid.pager.isShown());
     assertTrue(find(panel, TextView.class, "1 / 2").isShown());
-    for (int i = 0; i < 12; i++) assertEquals(expected[i], grid.getItemIdAtPosition(i));
+    for (int i = 0; i < expected.length; i++)
+      assertEquals(expected[i], grid.getItemIdAtPosition(i));
     helper.destroy();
   }
 
@@ -1369,13 +1371,13 @@ public class PocketTest {
     service.expand();
     SearchPanel panel = org.robolectric.util.ReflectionHelpers.getField(service, "panel");
     StickerGrid grid = panel.grid;
-    waitFor(() -> allLoaded(grid, 12));
-    assertEquals(12, grid.getCount());
-    for (int i = 0; i < 12; i++) assertEquals(17 - i, grid.getItemIdAtPosition(i));
+    waitFor(() -> allLoaded(grid, 9));
+    assertEquals(9, grid.getCount());
+    for (int i = 0; i < 9; i++) assertEquals(17 - i, grid.getItemIdAtPosition(i));
     assertTrue(grid.pager.isShown());
     find(panel, TextView.class, "下一页").performClick();
-    waitFor(() -> allLoaded(grid, 5));
-    assertEquals(1, grid.getItemIdAtPosition(4));
+    waitFor(() -> allLoaded(grid, 8));
+    assertEquals(1, grid.getItemIdAtPosition(7));
     panel.query.setText("抱抱");
     waitFor(() -> allLoaded(grid, 1));
     assertFalse(grid.pager.isShown());
@@ -1391,7 +1393,7 @@ public class PocketTest {
       icon.view.performClick();
       SearchPanel panel = ReflectionHelpers.getField(icon.host, "panel");
       StickerGrid grid = panel.grid;
-      waitFor(() -> allLoaded(grid, 12));
+      waitFor(() -> allLoaded(grid, 9));
       int reads = album.albumQueries.get();
       assertTrue(reads > 0);
       Object first = grid.getItemAtPosition(0);
@@ -1399,29 +1401,29 @@ public class PocketTest {
       TextView previous = find(panel, TextView.class, "上一页");
       Rect buttons = bounds(grid.pager);
       assertFalse(previous.isEnabled());
-      assertTrue(find(panel, TextView.class, "1 / 26").isShown());
-      for (int page = 0; page < 26; page++) {
-        int count = page == 25 ? 1 : 12;
+      assertTrue(find(panel, TextView.class, "1 / 34").isShown());
+      for (int page = 0; page < 34; page++) {
+        int count = page == 33 ? 4 : 9;
         waitFor(() -> allLoaded(grid, count));
         assertEquals("", panel.query.getText().toString());
         assertFalse(panel.query.hasFocus());
         assertEquals(buttons, bounds(grid.pager));
         for (int n = 0; n < count; n++) {
-          int rank = page * 12 + n;
+          int rank = page * 9 + n;
           assertEquals(rank == 0 ? 1 : 302 - rank, grid.getItemIdAtPosition(n));
         }
-        if (page < 25) {
+        if (page < 33) {
           assertTrue(next.isEnabled());
           next.performClick();
         }
       }
       assertFalse(next.isEnabled());
-      assertTrue(find(panel, TextView.class, "26 / 26").isShown());
+      assertTrue(find(panel, TextView.class, "34 / 34").isShown());
       previous.performClick();
-      waitFor(() -> allLoaded(grid, 12));
+      waitFor(() -> allLoaded(grid, 9));
       assertEquals(14, grid.getItemIdAtPosition(0));
       panel.query.setText("  ");
-      waitFor(() -> allLoaded(grid, 12));
+      waitFor(() -> allLoaded(grid, 9));
       assertSame(first, grid.getItemAtPosition(0));
       assertEquals(reads, album.albumQueries.get());
     }
@@ -1678,8 +1680,8 @@ public class PocketTest {
 
   @Test
   public void buttonsChangePagesAndSecondPageSendsOnSlide() throws Exception {
-    addBatch(24);
-    Sticker favorite = db.list().get(23);
+    addBatch(18);
+    Sticker favorite = db.list().get(17);
     db.recordUse(favorite);
     ShadowSettings.setCanDrawOverlays(true);
     var helper = Robolectric.buildService(BubbleService.class).create();
@@ -1689,46 +1691,46 @@ public class PocketTest {
     SearchPanel panel = org.robolectric.util.ReflectionHelpers.getField(service, "panel");
     focusOverlay(panel);
     StickerGrid grid = panel.grid;
-    waitFor(() -> grid.getChildCount() == 12 && thumbnail(grid));
+    waitFor(() -> grid.getChildCount() == 9 && thumbnail(grid));
     assertEquals(favorite.uri, ((Sticker) grid.getItemAtPosition(0)).uri);
     find(panel.chips, TextView.class, "猫猫").performClick();
     waitFor(
-        () -> grid.pager.isShown() && grid.getChildCount() == 12 && thumbnail(grid.getChildAt(6)));
+        () -> grid.pager.isShown() && grid.getChildCount() == 9 && thumbnail(grid.getChildAt(6)));
     assertCentered(panel);
     assertFalse(
         Shadows.shadowOf(service.getSystemService(InputMethodManager.class)).isSoftInputVisible());
     List<Sticker> ordered = db.byUsage();
     TextView prev = find(panel, TextView.class, "上一页");
     TextView next = find(panel, TextView.class, "下一页");
-    assertEquals(12, grid.getCount());
+    assertEquals(9, grid.getCount());
     assertFalse(grid.canScrollVertically(1));
     assertFalse(prev.isEnabled());
     assertTrue(next.isEnabled());
     assertTrue(find(panel, TextView.class, "1 / 2").isShown());
     next.performClick();
-    waitFor(() -> allLoaded(grid, 12));
+    waitFor(() -> allLoaded(grid, 9));
     assertFalse(next.isEnabled());
     assertTrue(prev.isEnabled());
     assertTrue(find(panel, TextView.class, "2 / 2").isShown());
     assertFalse(grid.canScrollVertically(1));
     assertFalse(grid.canScrollVertically(-1));
-    for (int n = 0; n < 12; n++) {
+    for (int n = 0; n < 9; n++) {
       assertEquals(
-          ordered.get(12 + n).uri.toString(),
+          ordered.get(9 + n).uri.toString(),
           find(grid.getChildAt(n), ImageView.class, null).getTag());
     }
     prev.performClick();
-    waitFor(() -> allLoaded(grid, 12));
+    waitFor(() -> allLoaded(grid, 9));
     assertEquals(favorite.uri.toString(), find(grid, ImageView.class, null).getTag());
     next.performClick();
-    waitFor(() -> allLoaded(grid, 12));
+    waitFor(() -> allLoaded(grid, 9));
     assertNull(org.robolectric.util.ReflectionHelpers.getField(service, "dragSession"));
-    ImageView target = find(grid.getChildAt(11), ImageView.class, null);
+    ImageView target = find(grid.getChildAt(8), ImageView.class, null);
     slideForSend(panel, target);
     PictureDrag drag = org.robolectric.util.ReflectionHelpers.getField(service, "dragSession");
     assertNotNull(drag);
     Sticker selected = org.robolectric.util.ReflectionHelpers.getField(drag, "item");
-    assertEquals(ordered.get(23).uri, selected.uri);
+    assertEquals(ordered.get(17).uri, selected.uri);
     assertEquals(target.getTag(), selected.uri.toString());
     helper.destroy();
   }
@@ -1779,7 +1781,7 @@ public class PocketTest {
 
   @Test
   public void inputBeforeAlbumFinishesUsesFullPickerAnchor() throws Exception {
-    addBatch(12);
+    addBatch(9);
     var gate = new java.util.concurrent.CountDownLatch(1);
     app.reads.submit(() -> gate.await(5, TimeUnit.SECONDS));
     ShadowSettings.setCanDrawOverlays(true);
@@ -1797,7 +1799,7 @@ public class PocketTest {
       waitFor(panel.query::hasFocus);
       keyboardInset(panel.getRootView(), 40);
       gate.countDown();
-      waitFor(() -> allLoaded(panel.grid, 12));
+      waitFor(() -> allLoaded(panel.grid, 9));
       assertEquals(original, bounds(panel.query));
       keyboardInset(panel.getRootView(), 0);
       assertEquals(original, bounds(panel.query));
@@ -1818,12 +1820,10 @@ public class PocketTest {
     service.expand();
     SearchPanel panel = org.robolectric.util.ReflectionHelpers.getField(service, "panel");
     StickerGrid grid = panel.grid;
-    waitFor(() -> allLoaded(grid, 12));
+    waitFor(() -> allLoaded(grid, 9));
     View window = panel.getRootView();
     int fullHeight = window.getHeight();
-    Rect query = bounds(panel.query),
-        tags = bounds(panel.chips),
-        last = bounds(grid.getChildAt(11));
+    Rect query = bounds(panel.query), tags = bounds(panel.chips), last = bounds(grid.getChildAt(8));
     openResults(panel);
     keyboardInset(window, 43);
     // Reproduce an OEM that also resizes the actual overlay to the area above the IME.
@@ -1832,7 +1832,7 @@ public class PocketTest {
     assertEquals(tags, bounds(panel.chips));
     assertTrue(query.top >= bounds(window).top);
     assertTrue(tags.bottom <= bounds(window).bottom);
-    assertEquals(last, bounds(grid.getChildAt(11)));
+    assertEquals(last, bounds(grid.getChildAt(8)));
     assertTrue(last.bottom > bounds(window).bottom);
     resizeOverlay(window, fullHeight);
     keyboardInset(window, 0);
@@ -1842,8 +1842,39 @@ public class PocketTest {
   }
 
   @Test
+  @Config(qualifiers = "zh-rCN-w320dp-h568dp-port-mdpi")
+  public void smallScreenShowsCenteredThreeByThreeAndOneOnNextPage() throws Exception {
+    addBatch(10);
+    try (FloatingIcon icon = new FloatingIcon()) {
+      icon.view.performClick();
+      SearchPanel panel = ReflectionHelpers.getField(icon.host, "panel");
+      StickerGrid grid = panel.grid;
+      waitFor(() -> allLoaded(grid, 9));
+      assertCentered(panel);
+      Rect window = bounds(panel.getRootView());
+      assertTrue(window.contains(bounds(panel)));
+      assertEquals(3, grid.getNumColumns());
+      for (int i = 0; i < 9; i++) {
+        Rect cell = bounds(grid.getChildAt(i));
+        assertEquals(bounds(grid.getChildAt(i % 3)).left, cell.left);
+        assertEquals(bounds(grid.getChildAt(i / 3 * 3)).top, cell.top);
+        assertTrue(bounds(grid).contains(cell));
+      }
+      Rect pager = bounds(grid.pager);
+      assertTrue(pager.top >= bounds(grid.getChildAt(8)).bottom);
+      assertEquals(2, grid.getItemIdAtPosition(8));
+      find(panel, TextView.class, "下一页").performClick();
+      waitFor(() -> allLoaded(grid, 1));
+      assertTrue(find(panel, TextView.class, "2 / 2").isShown());
+      assertEquals(1, grid.getItemIdAtPosition(0));
+      assertEquals(pager, bounds(grid.pager));
+      assertCentered(panel);
+    }
+  }
+
+  @Test
   public void singlePageUsesOnlyOccupiedRowsAndNoFooter() throws Exception {
-    addBatch(12);
+    addBatch(9);
     ShadowSettings.setCanDrawOverlays(true);
     var helper = Robolectric.buildService(BubbleService.class).create();
     BubbleService service = helper.get();
@@ -1851,10 +1882,10 @@ public class PocketTest {
     service.expand();
     SearchPanel panel = org.robolectric.util.ReflectionHelpers.getField(service, "panel");
     StickerGrid grid = panel.grid;
-    waitFor(() -> allLoaded(grid, 12));
+    waitFor(() -> allLoaded(grid, 9));
     List<Sticker> items = db.byUsage();
     int cell = grid.getChildAt(0).getHeight();
-    for (int count : new int[] {12, 9, 4, 2, 1, 12}) {
+    for (int count : new int[] {9, 7, 6, 4, 3, 2, 1, 9}) {
       grid.setItems(items.subList(0, count), true);
       waitFor(() -> allLoaded(grid, count));
       assertCentered(panel);
@@ -1869,7 +1900,7 @@ public class PocketTest {
 
   @Test
   public void keyboardKeepsHeaderStillAndResultsFitTheirRows() throws Exception {
-    addBatch(21);
+    addBatch(16);
     ShadowSettings.setCanDrawOverlays(true);
     var helper = Robolectric.buildService(BubbleService.class).create();
     BubbleService service = helper.get();
@@ -1877,7 +1908,7 @@ public class PocketTest {
     service.expand();
     SearchPanel panel = org.robolectric.util.ReflectionHelpers.getField(service, "panel");
     StickerGrid grid = panel.grid;
-    waitFor(() -> allLoaded(grid, 12));
+    waitFor(() -> allLoaded(grid, 9));
     View window = panel.getRootView();
     WindowManager.LayoutParams lp = (WindowManager.LayoutParams) window.getLayoutParams();
     assertEquals(
@@ -1885,19 +1916,19 @@ public class PocketTest {
         lp.softInputMode & WindowManager.LayoutParams.SOFT_INPUT_MASK_ADJUST);
     Rect frame = bounds(panel),
         first = bounds(grid.getChildAt(0)),
-        last = bounds(grid.getChildAt(11));
+        last = bounds(grid.getChildAt(8));
     Rect chips = bounds(panel.chips);
     openResults(panel);
     keyboardInset(window, 40);
     panel.query.setText("猫猫");
-    waitFor(() -> grid.pager.isShown() && allLoaded(grid, 12));
+    waitFor(() -> grid.pager.isShown() && allLoaded(grid, 9));
     assertEquals(3, grid.getNumColumns());
     assertEquals(first, bounds(grid.getChildAt(0)));
-    assertEquals(last, bounds(grid.getChildAt(11)));
+    assertEquals(last, bounds(grid.getChildAt(8)));
     assertEquals(frame, bounds(panel));
     assertEquals(chips, bounds(panel.chips));
     find(panel, TextView.class, "下一页").performClick();
-    waitFor(() -> allLoaded(grid, 9));
+    waitFor(() -> allLoaded(grid, 7));
     long pageStart = grid.getItemIdAtPosition(0);
     Rect buttons = bounds(grid.pager);
     for (int percent : new int[] {48, 54}) {
@@ -1936,8 +1967,8 @@ public class PocketTest {
     waitFor(panel.empty::isShown);
     assertTrue(panel.getHeight() < frame.height());
     panel.query.setText("");
-    waitFor(() -> allLoaded(grid, 12));
-    assertEquals(last, bounds(grid.getChildAt(11)));
+    waitFor(() -> allLoaded(grid, 9));
+    assertEquals(last, bounds(grid.getChildAt(8)));
     assertEquals(frame, bounds(panel));
     assertNull(org.robolectric.util.ReflectionHelpers.getField(service, "dragSession"));
     helper.destroy();
@@ -1980,15 +2011,15 @@ public class PocketTest {
     service.expand();
     SearchPanel overlay = org.robolectric.util.ReflectionHelpers.getField(service, "panel");
     StickerGrid quick = overlay.grid;
-    waitFor(() -> allLoaded(quick, 12));
-    assertEquals(12, quick.getCount());
+    waitFor(() -> allLoaded(quick, 9));
+    assertEquals(9, quick.getCount());
     assertEquals(3, quick.getNumColumns());
     assertCentered(overlay);
     assertTrue(overlay.chips.isShown());
     assertFalse(quick.canScrollVertically(1));
     assertSimple(overlay);
-    assertTrue(find(overlay, TextView.class, "1 / 3").isShown());
-    screenshot(overlay.getRootView(), "frequent12");
+    assertTrue(find(overlay, TextView.class, "1 / 4").isShown());
+    screenshot(overlay.getRootView(), "frequent9");
     focusOverlay(overlay);
     View rootWindow = overlay.getRootView();
     StickerPreview card = find(rootWindow, StickerPreview.class, null);
@@ -2011,11 +2042,11 @@ public class PocketTest {
     assertFalse(card.isShown());
     assertNull(org.robolectric.util.ReflectionHelpers.getField(service, "dragSession"));
     openResults(overlay);
-    assertEquals(12, quick.getCount());
+    assertEquals(9, quick.getCount());
     overlay.query.setText("动图");
     overlay.query.setSelection(overlay.query.length());
-    waitFor(() -> allLoaded(quick, 12));
-    assertEquals(12, quick.getCount());
+    waitFor(() -> allLoaded(quick, 9));
+    assertEquals(9, quick.getCount());
     assertEquals(3, quick.getNumColumns());
     assertFalse(quick.canScrollVertically(1));
     TextView next = find(overlay, TextView.class, "下一页");
@@ -2027,17 +2058,17 @@ public class PocketTest {
     next.getLocationOnScreen(pos);
     int pageY = pos[1];
     next.performClick();
-    waitFor(() -> allLoaded(quick, 3));
+    waitFor(() -> allLoaded(quick, 6));
     assertTrue(previous.isEnabled());
     assertFalse(next.isEnabled());
     next.getLocationOnScreen(pos);
     assertEquals(pageY, pos[1]);
     assertEquals(
-        Tags.filter(db.byUsage(), "动图").get(12).uri.toString(),
+        Tags.filter(db.byUsage(), "动图").get(9).uri.toString(),
         find(quick, ImageView.class, null).getTag());
     screenshot(overlay.getRootView(), "lastpage");
     overlay.query.setText("静图");
-    waitFor(() -> allLoaded(quick, 12));
+    waitFor(() -> allLoaded(quick, 9));
     assertFalse(previous.isEnabled());
     assertTrue(next.isEnabled());
     assertEquals(
@@ -2057,7 +2088,7 @@ public class PocketTest {
     assertCentered(overlay);
     screenshot(overlay.getRootView(), "compact-single");
     overlay.query.setText("");
-    waitFor(() -> quick.getCount() == 12 && quick.getChildCount() == 12);
+    waitFor(() -> quick.getCount() == 9 && quick.getChildCount() == 9);
     assertFalse(quick.canScrollVertically(1));
     overlay.query.setText("no-match-here");
     assertFalse(quick.isShown());
