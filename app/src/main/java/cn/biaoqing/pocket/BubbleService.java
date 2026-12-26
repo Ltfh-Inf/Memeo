@@ -283,7 +283,6 @@ public final class BubbleService extends Service {
           }
         };
     shield.setMotionEventSplittingEnabled(false);
-    shield.setBackgroundColor(0x360d0a19);
     shield.setOnClickListener(v -> collapse());
     panel = new SearchPanel(this, this::collapse);
     shield.addView(

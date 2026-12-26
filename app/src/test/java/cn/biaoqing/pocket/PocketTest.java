@@ -802,6 +802,24 @@ public class PocketTest {
   }
 
   @Test
+  public void expandedPickerLeavesChatUndimmed() throws Exception {
+    try (DragCase t = new DragCase()) {
+      assertEquals(0, t.layout().flags & WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+      assertEquals(PixelFormat.TRANSLUCENT, t.layout().format);
+      int width = t.window.getWidth(), height = t.window.getHeight();
+      Bitmap frame = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
+      try {
+        t.window.draw(new Canvas(frame));
+        assertEquals(0, Color.alpha(frame.getPixel(width / 2, 1)));
+        assertEquals(0, Color.alpha(frame.getPixel(width / 2, height - 2)));
+        assertEquals(255, Color.alpha(frame.getPixel(width / 2, t.panel.getTop() + 8)));
+      } finally {
+        frame.recycle();
+      }
+    }
+  }
+
+  @Test
   public void outsideDownDismissesEvenWhenGestureIsTakenBySystem() throws Exception {
     try (DragCase t = new DragCase()) {
       touchAt(t.window, t.panel.query, MotionEvent.ACTION_DOWN);
