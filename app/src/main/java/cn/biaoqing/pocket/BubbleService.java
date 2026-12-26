@@ -13,6 +13,7 @@ import android.provider.Settings;
 import android.view.*;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.*;
+import androidx.core.content.ContextCompat;
 
 public final class BubbleService extends Service {
   static final String STOP = "cn.biaoqing.pocket.STOP";
@@ -36,11 +37,13 @@ public final class BubbleService extends Service {
   }
 
   private static final String CHANNEL = "bubble";
-  private final BroadcastReceiver screenOff =
+  private final BroadcastReceiver dismissPicker =
       new BroadcastReceiver() {
         @Override
         public void onReceive(Context c, Intent intent) {
-          collapse();
+          String action = intent.getAction();
+          if (Intent.ACTION_SCREEN_OFF.equals(action)
+              || Intent.ACTION_CLOSE_SYSTEM_DIALOGS.equals(action)) collapse();
         }
       };
 
@@ -83,7 +86,11 @@ public final class BubbleService extends Service {
     if (Build.VERSION.SDK_INT >= 34)
       startForeground(9, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
     else startForeground(9, notification);
-    registerReceiver(screenOff, new IntentFilter(Intent.ACTION_SCREEN_OFF));
+    IntentFilter dismiss = new IntentFilter(Intent.ACTION_SCREEN_OFF);
+    // Listen for system navigation (Home, Recents, etc.). Never request dismissal of other apps.
+    dismiss.addAction(Intent.ACTION_CLOSE_SYSTEM_DIALOGS);
+    ContextCompat.registerReceiver(
+        this, dismissPicker, dismiss, ContextCompat.RECEIVER_NOT_EXPORTED);
   }
 
   @Override
@@ -187,6 +194,35 @@ public final class BubbleService extends Service {
         new FrameLayout(this) {
           private final int[] origin = new int[2];
           private int fullHeight, typingTop = -1;
+          private boolean hadFocus;
+          private final Rect panelBounds = new Rect();
+          private final Runnable dismissIfInactive =
+              () -> {
+                if (shield == this
+                    && !dragging()
+                    && (!hasWindowFocus() || getWindowVisibility() != VISIBLE)) collapse();
+              };
+
+          @Override
+          public void onWindowFocusChanged(boolean focused) {
+            super.onWindowFocusChanged(focused);
+            removeCallbacks(dismissIfInactive);
+            if (focused) hadFocus = true;
+            // A drag deliberately gives up focus. Brief IME transitions can also take it.
+            else if (hadFocus && !dragging()) postDelayed(dismissIfInactive, 180);
+          }
+
+          @Override
+          protected void onWindowVisibilityChanged(int visibility) {
+            super.onWindowVisibilityChanged(visibility);
+            if (hadFocus && visibility != VISIBLE && !dragging()) post(dismissIfInactive);
+          }
+
+          @Override
+          protected void onDetachedFromWindow() {
+            removeCallbacks(dismissIfInactive);
+            super.onDetachedFromWindow();
+          }
 
           @Override
           protected void onMeasure(int w, int h) {
@@ -215,9 +251,20 @@ public final class BubbleService extends Service {
 
           @Override
           public boolean dispatchTouchEvent(MotionEvent e) {
-            if (dragSession != null && dragSession.active()) {
+            if (dragging()) {
               dragSession.touch(e);
               if (e.getActionMasked() != MotionEvent.ACTION_CANCEL) return true;
+            }
+            if (shield == this && panel != null && e.getActionMasked() == MotionEvent.ACTION_DOWN) {
+              panel.getHitRect(panelBounds);
+              if (!panelBounds.contains((int) e.getX(), (int) e.getY())) {
+                // Home gestures can cancel the stream before an ordinary click reaches us.
+                post(
+                    () -> {
+                      if (shield == this) collapse();
+                    });
+                return true;
+              }
             }
             return super.dispatchTouchEvent(e);
           }
@@ -281,6 +328,10 @@ public final class BubbleService extends Service {
 
   private PictureDrag dragSession;
 
+  private boolean dragging() {
+    return dragSession != null && dragSession.active();
+  }
+
   void tap(ImageView source, Sticker s, float y) {
     if (shield == null
         || panel == null
@@ -303,7 +354,7 @@ public final class BubbleService extends Service {
       return;
     }
     panel.tapHint(null);
-    if (dragSession != null && dragSession.active()) return;
+    if (dragging()) return;
     dragSession =
         new PictureDrag(
             ui,
@@ -361,7 +412,7 @@ public final class BubbleService extends Service {
   @Override
   public void onDestroy() {
     running = false;
-    unregisterReceiver(screenOff);
+    unregisterReceiver(dismissPicker);
     collapse();
     if (bubble != null && bubble.isAttachedToWindow()) wm.removeViewImmediate(bubble);
     stopForeground(STOP_FOREGROUND_REMOVE);

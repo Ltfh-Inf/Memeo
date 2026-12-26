@@ -439,12 +439,16 @@ public class PocketTest {
   }
 
   // Robolectric does not focus service overlays on attach as the window manager normally does.
-  private void focusOverlay(View v) throws Exception {
-    waitFor(() -> v.isAttachedToWindow() && v.getWidth() > 0);
+  private void setWindowFocus(View v, boolean focused) {
     Object root = org.robolectric.util.ReflectionHelpers.callInstanceMethod(v, "getViewRootImpl");
     org.robolectric.shadows.ShadowViewRootImpl shadow =
         org.robolectric.shadow.api.Shadow.extract(root);
-    shadow.callWindowFocusChanged(true);
+    shadow.callWindowFocusChanged(focused);
+  }
+
+  private void focusOverlay(View v) throws Exception {
+    waitFor(() -> v.isAttachedToWindow() && v.getWidth() > 0);
+    setWindowFocus(v, true);
     Shadows.shadowOf(Looper.getMainLooper()).idleFor(50, TimeUnit.MILLISECONDS);
     assertTrue(v.hasWindowFocus());
   }
@@ -487,7 +491,7 @@ public class PocketTest {
     touchAt(panel, inside, MotionEvent.ACTION_DOWN);
   }
 
-  private void touchAt(SearchPanel panel, View inside, int action) {
+  private void touchAt(View panel, View inside, int action) {
     int[] target = new int[2], parent = new int[2];
     inside.getLocationOnScreen(target);
     panel.getLocationOnScreen(parent);
@@ -578,6 +582,124 @@ public class PocketTest {
     public void close() {
       drag.cancel();
       helper.destroy();
+    }
+  }
+
+  private void deliverSystemEvent(BubbleService service, Intent intent) {
+    // Deliver directly to the registered receiver in Robolectric, never broadcast to the OS.
+    BroadcastReceiver receiver =
+        org.robolectric.util.ReflectionHelpers.getField(service, "dismissPicker");
+    assertTrue(
+        Shadows.shadowOf((Application) app).getReceiversForIntent(intent).contains(receiver));
+    receiver.onReceive(service, intent);
+  }
+
+  @Test
+  public void homeAndRecentsDismissOnlyThePickerAndAllowReopening() throws Exception {
+    Intent home = new Intent(Intent.ACTION_CLOSE_SYSTEM_DIALOGS).putExtra("reason", "homekey");
+    BroadcastReceiver receiver;
+    try (DragCase t = new DragCase()) {
+      receiver = org.robolectric.util.ReflectionHelpers.getField(t.host, "dismissPicker");
+      ImageView bubble = org.robolectric.util.ReflectionHelpers.getField(t.host, "bubble");
+      for (Intent event :
+          new Intent[] {
+            home,
+            new Intent(Intent.ACTION_CLOSE_SYSTEM_DIALOGS).putExtra("reason", "recentapps"),
+            new Intent(Intent.ACTION_CLOSE_SYSTEM_DIALOGS),
+            new Intent(Intent.ACTION_SCREEN_OFF)
+          }) {
+        SearchPanel panel = org.robolectric.util.ReflectionHelpers.getField(t.host, "panel");
+        waitFor(() -> panel.isAttachedToWindow() && panel.grid.getChildCount() == 1);
+        assertFalse(bubble.isShown());
+        deliverSystemEvent(t.host, event);
+        assertFalse(panel.isAttachedToWindow());
+        assertTrue(bubble.isShown());
+        assertTrue(BubbleService.running);
+        assertFalse(
+            Shadows.shadowOf(t.host.getSystemService(InputMethodManager.class))
+                .isSoftInputVisible());
+        bubble.performClick();
+      }
+      assertNull(Shadows.shadowOf((Application) app).getNextStartedActivity());
+    }
+    assertFalse(Shadows.shadowOf((Application) app).getReceiversForIntent(home).contains(receiver));
+  }
+
+  @Test
+  public void outsideDownDismissesEvenWhenGestureIsTakenBySystem() throws Exception {
+    try (DragCase t = new DragCase()) {
+      touchAt(t.window, t.panel.query, MotionEvent.ACTION_DOWN);
+      touchAt(t.window, t.panel.query, MotionEvent.ACTION_UP);
+      Shadows.shadowOf(Looper.getMainLooper()).idleFor(300, TimeUnit.MILLISECONDS);
+      assertTrue(t.panel.isAttachedToWindow());
+      long now = SystemClock.uptimeMillis();
+      MotionEvent e =
+          MotionEvent.obtain(
+              now,
+              now,
+              MotionEvent.ACTION_DOWN,
+              t.window.getWidth() / 2f,
+              t.window.getHeight() - 2f,
+              0);
+      assertTrue(t.window.dispatchTouchEvent(e));
+      e.setAction(MotionEvent.ACTION_CANCEL);
+      t.window.dispatchTouchEvent(e);
+      e.recycle();
+      waitFor(() -> !t.panel.isAttachedToWindow());
+      ImageView bubble = org.robolectric.util.ReflectionHelpers.getField(t.host, "bubble");
+      assertTrue(bubble.isShown());
+      assertNull(org.robolectric.util.ReflectionHelpers.getField(t.host, "dragSession"));
+    }
+  }
+
+  @Test
+  public void sustainedWindowFocusLossDismissesButKeyboardAndBriefChangesDoNot() throws Exception {
+    try (DragCase t = new DragCase()) {
+      var loop = Shadows.shadowOf(Looper.getMainLooper());
+      keyboardInset(t.window, 40);
+      setWindowFocus(t.window, false);
+      loop.idleFor(50, TimeUnit.MILLISECONDS);
+      setWindowFocus(t.window, true);
+      keyboardInset(t.window, 0);
+      assertTrue(t.panel.isAttachedToWindow());
+      assertTrue(t.panel.hasWindowFocus());
+      setWindowFocus(t.window, false);
+      loop.idleFor(350, TimeUnit.MILLISECONDS);
+      assertFalse(t.panel.isAttachedToWindow());
+      ImageView bubble = org.robolectric.util.ReflectionHelpers.getField(t.host, "bubble");
+      assertTrue(bubble.isShown());
+    }
+  }
+
+  @Test
+  public void focusTransferDuringDragIsNotMistakenForLeaving() throws Exception {
+    try (DragCase t = new DragCase()) {
+      org.robolectric.util.ReflectionHelpers.setField(t.host, "dragSession", t.drag);
+      t.started = true;
+      t.drag.start(t.photo, t.sticker);
+      setWindowFocus(t.window, false);
+      Shadows.shadowOf(Looper.getMainLooper()).idleFor(400, TimeUnit.MILLISECONDS);
+      assertTrue(t.panel.isAttachedToWindow());
+      assertTrue(t.drag.active());
+      assertEquals(1, t.launches);
+      deliverSystemEvent(t.host, new Intent(Intent.ACTION_CLOSE_SYSTEM_DIALOGS));
+      assertFalse(t.panel.isAttachedToWindow());
+      assertFalse(t.drag.active());
+      assertEquals(0, db.byUsage().get(0).uses);
+    }
+  }
+
+  @Test
+  public void previousFocusLossCannotCloseNewPicker() throws Exception {
+    try (DragCase t = new DragCase()) {
+      setWindowFocus(t.window, false);
+      deliverSystemEvent(t.host, new Intent(Intent.ACTION_CLOSE_SYSTEM_DIALOGS));
+      t.host.expand();
+      SearchPanel next = org.robolectric.util.ReflectionHelpers.getField(t.host, "panel");
+      focusOverlay(next);
+      Shadows.shadowOf(Looper.getMainLooper()).idleFor(400, TimeUnit.MILLISECONDS);
+      assertTrue(next.isAttachedToWindow());
+      assertTrue(next.hasWindowFocus());
     }
   }
 
