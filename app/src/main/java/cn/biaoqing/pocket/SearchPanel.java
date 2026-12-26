@@ -1,0 +1,330 @@
+package cn.biaoqing.pocket;
+
+import static android.view.ViewGroup.LayoutParams.*;
+import static cn.biaoqing.pocket.Ui.*;
+
+import android.content.*;
+import android.database.ContentObserver;
+import android.graphics.*;
+import android.os.*;
+import android.provider.MediaStore;
+import android.view.*;
+import android.view.inputmethod.*;
+import android.widget.*;
+import java.util.*;
+
+final class SearchPanel extends LinearLayout {
+  interface Pick {
+    void select(Sticker item);
+  }
+
+  private final Ui ui;
+  private final Pocket pocket;
+  final EditText query;
+  final GridView grid;
+  final TextView count, empty;
+  final LinearLayout chips;
+  private final HorizontalScrollView strip;
+  private final Adapter adapter = new Adapter();
+  private final Pick select, hold;
+  private List<Sticker> all = Collections.emptyList(), results = Collections.emptyList();
+  private final Set<String> selected = new LinkedHashSet<>();
+  private final boolean compact, direct;
+  private boolean loaded, observing;
+  private int version;
+  private final ContentObserver observer;
+  private final Runnable changed = this::schedule;
+  private final Runnable reload = this::refresh;
+  private boolean failed;
+
+  SearchPanel(Context c, boolean compact, boolean direct, Pick select, Pick hold, Runnable close) {
+    super(c);
+    ui = new Ui(c);
+    pocket = Pocket.get(c);
+    this.compact = compact;
+    this.direct = direct;
+    this.select = select;
+    this.hold = hold;
+    setOrientation(VERTICAL);
+    observer =
+        new ContentObserver(pocket.main) {
+          @Override
+          public void onChange(boolean self) {
+            schedule();
+          }
+        };
+    if (compact) {
+      setBackground(ui.round(WHITE, 23));
+      setClipToOutline(true);
+      setPadding(ui.dp(12), ui.dp(10), ui.dp(12), ui.dp(9));
+    }
+    LinearLayout bar = ui.box(false);
+    bar.setPadding(ui.dp(11), 0, 0, 0);
+    bar.setBackground(ui.round(compact ? SOFT : WHITE, 17));
+    bar.addView(ui.logo(R.drawable.search), ui.dp(21), ui.dp(21));
+    query = ui.input(direct ? "点下面的标签筛选" : "搜标签，如「爱莉 猫猫」");
+    query.setImeOptions(EditorInfo.IME_ACTION_SEARCH | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
+    query.setOnEditorActionListener(
+        (v, code, e) -> {
+          c.getSystemService(InputMethodManager.class)
+              .hideSoftInputFromWindow(v.getWindowToken(), 0);
+          return true;
+        });
+    if (direct) {
+      query.setFocusable(false);
+      query.setCursorVisible(false);
+      query.setOnClickListener(v -> query.setText(""));
+    }
+    ui.fill(bar, query, ui.dp(49));
+    TextView clear =
+        ui.button(
+            "×",
+            Color.TRANSPARENT,
+            MUTED,
+            v -> {
+              query.setText("");
+              if (!direct) type();
+            });
+    clear.setContentDescription("清空搜索");
+    clear.setTextSize(22);
+    clear.setVisibility(GONE);
+    bar.addView(clear, ui.dp(44), ui.dp(44));
+    LinearLayout head = ui.box(false);
+    ui.fill(head, bar, WRAP_CONTENT);
+    if (compact) {
+      TextView dismiss = ui.button("收起", Color.TRANSPARENT, VIOLET, v -> close.run());
+      dismiss.setPadding(ui.dp(10), 0, ui.dp(2), 0);
+      head.addView(dismiss);
+    }
+    addView(head);
+    chips = ui.box(false);
+    strip = ui.strip(chips);
+    ui.block(this, strip, ui.dp(51));
+    strip.setVisibility(GONE);
+    count = ui.text("读取相册中…", 13, MUTED, false);
+    ui.block(this, count, ui.dp(33));
+    FrameLayout body = new FrameLayout(c);
+    grid = new GridView(c);
+    grid.setNumColumns(
+        compact ? 3 : Math.max(3, getResources().getConfiguration().screenWidthDp / 123));
+    grid.setHorizontalSpacing(ui.dp(7));
+    grid.setVerticalSpacing(ui.dp(7));
+    grid.setVerticalScrollBarEnabled(false);
+    grid.setAdapter(adapter);
+    grid.setOnItemClickListener((p, v, i, id) -> runAction(adapter.getItem(i), select));
+    grid.setOnItemLongClickListener(
+        (p, v, i, id) -> {
+          runAction(adapter.getItem(i), hold);
+          return true;
+        });
+    empty = ui.text("", 15, MUTED, false);
+    empty.setGravity(Gravity.CENTER);
+    empty.setLineSpacing(ui.dp(6), 1);
+    body.addView(grid);
+    body.addView(empty);
+    grid.setEmptyView(empty);
+    ui.weight(this, body);
+    ui.change(
+        query,
+        () -> {
+          clear.setVisibility(query.length() > 0 ? VISIBLE : GONE);
+          filter(true);
+          tint();
+        });
+  }
+
+  void type() {
+    if (!direct) {
+      query.requestFocus();
+      query.postDelayed(
+          () -> {
+            if (isAttachedToWindow() && query.hasFocus())
+              getContext()
+                  .getSystemService(InputMethodManager.class)
+                  .showSoftInput(query, InputMethodManager.SHOW_IMPLICIT);
+          },
+          130);
+    }
+  }
+
+  private void runAction(Sticker s, Pick action) {
+    pocket.reads.execute(
+        () -> {
+          boolean ok = pocket.catalog.exists(s);
+          pocket.main.post(
+              () -> {
+                if (!isAttachedToWindow()) return;
+                if (ok) action.select(s);
+                else {
+                  ui.toast("这张图片已移除");
+                  refresh();
+                }
+              });
+        });
+  }
+
+  private void schedule() {
+    removeCallbacks(reload);
+    postDelayed(reload, 160);
+  }
+
+  @Override
+  protected void onAttachedToWindow() {
+    super.onAttachedToWindow();
+    pocket.changes.add(changed);
+    try {
+      pocket
+          .getContentResolver()
+          .registerContentObserver(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, true, observer);
+      observing = true;
+      if (!Catalog.ALBUM.equals(MediaStore.Images.Media.EXTERNAL_CONTENT_URI))
+        pocket.getContentResolver().registerContentObserver(Catalog.ALBUM, true, observer);
+    } catch (SecurityException ignored) {
+    }
+    refresh();
+  }
+
+  @Override
+  protected void onDetachedFromWindow() {
+    ++version;
+    removeCallbacks(reload);
+    pocket.changes.remove(changed);
+    if (observing) pocket.getContentResolver().unregisterContentObserver(observer);
+    observing = false;
+    super.onDetachedFromWindow();
+  }
+
+  void refresh() {
+    int request = ++version;
+    pocket.reads.execute(
+        () -> {
+          try {
+            List<Sticker> list = pocket.catalog.list();
+            List<String> common = Tags.common(list);
+            pocket.main.post(
+                () -> {
+                  if (request != version) return;
+                  all = list;
+                  loaded = true;
+                  failed = false;
+                  buildTags(common);
+                  filter(false);
+                });
+          } catch (RuntimeException e) {
+            pocket.main.post(
+                () -> {
+                  if (request != version) return;
+                  failed = true;
+                  all = Collections.emptyList();
+                  loaded = true;
+                  buildTags(Collections.emptyList());
+                  filter(false);
+                });
+          }
+        });
+  }
+
+  private void buildTags(List<String> words) {
+    chips.removeAllViews();
+    strip.setVisibility(words.isEmpty() ? GONE : VISIBLE);
+    for (String word : words.subList(0, Math.min(words.size(), direct ? 160 : 18))) {
+      TextView chip =
+          ui.chip(
+              word,
+              false,
+              v -> {
+                List<String> parts = Tags.split(query.getText().toString());
+                if (!parts.removeIf(s -> Tags.key(s).equals(Tags.key(word)))) parts.add(word);
+                query.setText(String.join(" ", parts));
+                query.setSelection(query.length());
+              });
+      chips.addView(chip, WRAP_CONTENT, ui.dp(34));
+      ui.gap(chips, 7);
+    }
+    tint();
+  }
+
+  private void tint() {
+    selected.clear();
+    selected.addAll(Tags.split(Tags.key(query.getText().toString())));
+    for (int n = 0; n < chips.getChildCount(); n += 2) {
+      TextView chip = (TextView) chips.getChildAt(n);
+      boolean active = selected.contains(Tags.key(chip.getText().toString()));
+      chip.setTextColor(active ? WHITE : VIOLET);
+      chip.setBackground(ui.round(active ? VIOLET : TINT, 15));
+    }
+  }
+
+  private void filter(boolean top) {
+    if (!loaded) return;
+    results = Tags.filter(all, query.getText().toString());
+    String prefix = query.length() > 0 ? "匹配 " : "全部 ";
+    boolean accepts =
+        direct
+            && StickerKeyboard.active() != null
+            && Delivery.acceptsImages(StickerKeyboard.active().getCurrentInputEditorInfo());
+    String suffix =
+        compact ? (accepts ? "  ·  点图尝试插入，长按分享" : "  ·  点图复制，长按分享") : "  ·  点图编辑标签，长按分享";
+    count.setText(
+        failed ? "相册不可用" : prefix + results.size() + " 张" + (all.isEmpty() ? "" : suffix));
+    empty.setText(
+        failed
+            ? "暂时读不到相册，请检查权限"
+            : all.isEmpty()
+                ? "还没有表情\n在 QQ 或微信打开一张图\n选择「其他应用打开」→「保存到表情口袋」"
+                : "没有匹配的表情\n试试更短的标签，或少输一个词");
+    adapter.notifyDataSetChanged();
+    if (top) grid.setSelection(0);
+  }
+
+  private final class Tile extends FrameLayout {
+    final ImageView image;
+    final TextView gif;
+
+    Tile(Context c) {
+      super(c);
+      setBackground(ui.round(WHITE, 14));
+      setClipToOutline(true);
+      image = new ImageView(c);
+      image.setScaleType(ImageView.ScaleType.FIT_CENTER);
+      addView(image, new FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT));
+      gif = ui.text("GIF", 10, WHITE, true);
+      gif.setBackground(ui.round(0xad201e36, 6));
+      gif.setPadding(ui.dp(5), ui.dp(2), ui.dp(5), ui.dp(2));
+      FrameLayout.LayoutParams pos =
+          new FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.BOTTOM | Gravity.START);
+      pos.setMargins(ui.dp(5), 0, 0, ui.dp(5));
+      addView(gif, pos);
+    }
+
+    @Override
+    protected void onMeasure(int w, int h) {
+      super.onMeasure(w, w);
+    }
+  }
+
+  private final class Adapter extends BaseAdapter {
+    public int getCount() {
+      return results.size();
+    }
+
+    public Sticker getItem(int n) {
+      return results.get(n);
+    }
+
+    public long getItemId(int n) {
+      return ContentUris.parseId(getItem(n).uri);
+    }
+
+    @Override
+    public View getView(int i, View old, ViewGroup parent) {
+      Tile cell = old == null ? new Tile(getContext()) : (Tile) old;
+      Sticker item = getItem(i);
+      cell.setContentDescription(item.tags);
+      cell.gif.setVisibility("image/gif".equals(item.mime) ? VISIBLE : GONE);
+      if (!item.uri.toString().equals(cell.image.getTag()))
+        Pictures.show(cell.image, null, item.uri, 340, false);
+      return cell;
+    }
+  }
+}

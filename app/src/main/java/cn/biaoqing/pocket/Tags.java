@@ -1,0 +1,50 @@
+package cn.biaoqing.pocket;
+
+import java.text.Normalizer;
+import java.util.*;
+
+final class Tags {
+  private static final String SEP = "[\\s\\p{Z},，、;；＃#]+";
+
+  static String key(String s) {
+    return Normalizer.normalize(s, Normalizer.Form.NFKC).toLowerCase(Locale.ROOT);
+  }
+
+  static List<String> split(String s) {
+    Map<String, String> unique = new LinkedHashMap<>();
+    for (String word : s.split(SEP)) if (!word.isEmpty()) unique.putIfAbsent(key(word), word);
+    return new ArrayList<>(unique.values());
+  }
+
+  static String join(String s) {
+    return String.join(" ", split(s));
+  }
+
+  static List<Sticker> filter(List<Sticker> all, String query) {
+    List<String> terms = split(key(query));
+    if (terms.isEmpty()) return all;
+    List<Sticker> hits = new ArrayList<>();
+    outer:
+    for (Sticker s : all) {
+      for (String term : terms) if (!s.normalized.contains(term)) continue outer;
+      hits.add(s);
+    }
+    return hits;
+  }
+
+  static List<String> common(List<Sticker> all) {
+    Map<String, Integer> counts = new LinkedHashMap<>();
+    Map<String, String> labels = new LinkedHashMap<>();
+    for (Sticker s : all)
+      for (String word : split(s.tags)) {
+        String key = key(word);
+        counts.merge(key, 1, Integer::sum);
+        labels.putIfAbsent(key, word);
+      }
+    List<String> keys = new ArrayList<>(counts.keySet());
+    keys.sort((x, y) -> Integer.compare(counts.get(y), counts.get(x)));
+    List<String> result = new ArrayList<>();
+    for (String k : keys) result.add(labels.get(k));
+    return result;
+  }
+}

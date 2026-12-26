@@ -1,0 +1,189 @@
+package cn.biaoqing.pocket;
+
+import static android.provider.MediaStore.MediaColumns.*;
+
+import android.content.*;
+import android.database.Cursor;
+import android.database.sqlite.*;
+import android.net.Uri;
+import android.os.*;
+import android.provider.MediaStore;
+import java.io.*;
+import java.util.*;
+
+final class Catalog extends SQLiteOpenHelper {
+  static final Uri ALBUM =
+      Build.VERSION.SDK_INT >= 29
+          ? MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+          : MediaStore.Images.Media.EXTERNAL_CONTENT_URI;
+  static final String DIRECTORY = Environment.DIRECTORY_PICTURES + "/表情包/";
+  private final ContentResolver resolver;
+
+  Catalog(Context app) {
+    super(app, "tags.db", null, 1);
+    resolver = app.getContentResolver();
+    setWriteAheadLoggingEnabled(true);
+  }
+
+  @Override
+  public void onCreate(SQLiteDatabase db) {
+    db.execSQL(
+        "CREATE TABLE tagged (id INTEGER PRIMARY KEY,digest TEXT NOT NULL,tags TEXT NOT NULL,mime"
+            + " TEXT NOT NULL)");
+    db.execSQL("CREATE INDEX by_digest ON tagged(digest)");
+  }
+
+  @Override
+  public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {}
+
+  private long id(Uri uri) {
+    long n = ContentUris.parseId(uri);
+    if (!ContentUris.withAppendedId(ALBUM, n).equals(uri)) throw new IllegalArgumentException();
+    return n;
+  }
+
+  private static String visible() {
+    if (Build.VERSION.SDK_INT >= 30) return " AND is_pending=0 AND is_trashed=0";
+    if (Build.VERSION.SDK_INT >= 29) return " AND is_pending=0";
+    return "";
+  }
+
+  // Start from our registrations, never enumerate unregistered photos in the album.
+  List<Sticker> list() {
+    return list(null);
+  }
+
+  private List<Sticker> list(String digest) {
+    List<Sticker> rows = new ArrayList<>();
+    try (Cursor c =
+        getReadableDatabase()
+            .query(
+                "tagged",
+                null,
+                digest == null ? null : "digest=?",
+                digest == null ? null : new String[] {digest},
+                null,
+                null,
+                "id DESC")) {
+      while (c.moveToNext()) {
+        long id = c.getLong(c.getColumnIndexOrThrow("id"));
+        rows.add(
+            new Sticker(
+                ContentUris.withAppendedId(ALBUM, id),
+                c.getString(c.getColumnIndexOrThrow("tags")),
+                c.getString(c.getColumnIndexOrThrow("mime")),
+                c.getString(c.getColumnIndexOrThrow("digest"))));
+      }
+    }
+    List<Sticker> available = new ArrayList<>();
+    for (int from = 0; from < rows.size(); from += 300) {
+      List<Sticker> chunk = rows.subList(from, Math.min(rows.size(), from + 300));
+      String[] ids = new String[chunk.size()];
+      for (int j = 0; j < ids.length; j++) ids[j] = String.valueOf(id(chunk.get(j).uri));
+      String where =
+          _ID + " IN (" + String.join(",", Collections.nCopies(ids.length, "?")) + ")" + visible();
+      Set<Long> live = new HashSet<>();
+      try (Cursor c = resolver.query(ALBUM, new String[] {_ID}, where, ids, null)) {
+        if (c == null) throw new IllegalStateException("无法访问系统相册");
+        while (c.moveToNext()) live.add(c.getLong(0));
+      }
+      for (Sticker s : chunk) if (live.contains(id(s.uri))) available.add(s);
+    }
+    return available;
+  }
+
+  boolean exists(Sticker s) {
+    try (Cursor c =
+        resolver.query(
+            ALBUM,
+            new String[] {_ID},
+            _ID + "=?" + visible(),
+            new String[] {"" + id(s.uri)},
+            null)) {
+      if (c == null || !c.moveToFirst()) return false;
+      try (ParcelFileDescriptor file = resolver.openFileDescriptor(s.uri, "r")) {
+        return file != null;
+      }
+    } catch (Exception e) {
+      return false;
+    }
+  }
+
+  void edit(Sticker sticker, String tags) throws IOException {
+    if (!exists(sticker)) throw new IOException("图片已移除或无法读取");
+    ContentValues v = new ContentValues();
+    v.put("tags", Tags.join(tags));
+    int n =
+        getWritableDatabase()
+            .update(
+                "tagged",
+                v,
+                "id=? AND digest=?",
+                new String[] {String.valueOf(id(sticker.uri)), sticker.digest});
+    if (n != 1) throw new IOException("无法更新标签");
+  }
+
+  // Writes run serially. Keep temporarily missing rows so restoring the same MediaStore ID restores
+  // its tags.
+  boolean save(Incoming image, String tags) throws IOException {
+    for (Sticker s : list(image.digest)) {
+      if (!exists(s)) continue;
+      String merged = Tags.join(s.tags + " " + tags);
+      if (!s.tags.equals(merged)) edit(s, merged);
+      return false;
+    }
+    String name =
+        "BQ_"
+            + System.currentTimeMillis()
+            + "_"
+            + image.digest.substring(0, 8)
+            + "."
+            + PhotoTypes.extension(image.mime);
+    ContentValues meta = new ContentValues();
+    meta.put(DISPLAY_NAME, name);
+    meta.put(MIME_TYPE, image.mime);
+    if (Build.VERSION.SDK_INT >= 29) {
+      meta.put(RELATIVE_PATH, DIRECTORY);
+      meta.put(IS_PENDING, 1);
+    } else {
+      File parent =
+          new File(
+              Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), "表情包");
+      if (!parent.isDirectory() && !parent.mkdirs()) throw new IOException("无法创建相册");
+      meta.put(DATA, new File(parent, name).getPath());
+    }
+    Uri dest = resolver.insert(ALBUM, meta);
+    if (dest == null) throw new IOException("无法新建图片");
+    boolean success = false;
+    try {
+      try (InputStream input = new FileInputStream(image.file);
+          OutputStream output = resolver.openOutputStream(dest, "w")) {
+        if (output == null) throw new IOException("无法写入相册");
+        Incoming.copy(input, output, null);
+      }
+      SQLiteDatabase db = getWritableDatabase();
+      db.beginTransaction();
+      try {
+        ContentValues row = new ContentValues();
+        row.put("id", id(dest));
+        row.put("digest", image.digest);
+        row.put("tags", Tags.join(tags));
+        row.put("mime", image.mime);
+        if (db.insertWithOnConflict("tagged", null, row, SQLiteDatabase.CONFLICT_REPLACE) == -1)
+          throw new IOException("无法登记标签");
+        if (Build.VERSION.SDK_INT >= 29) {
+          ContentValues ready = new ContentValues();
+          ready.put(IS_PENDING, 0);
+          if (resolver.update(dest, ready, null, null) != 1) throw new IOException("无法发布到相册");
+        }
+        db.setTransactionSuccessful();
+      } finally {
+        db.endTransaction();
+      }
+      success = true;
+      return true;
+    } finally {
+      if (!success) resolver.delete(dest, null, null);
+    }
+  }
+}
