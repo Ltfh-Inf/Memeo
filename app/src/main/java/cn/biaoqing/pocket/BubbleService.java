@@ -3,6 +3,7 @@ package cn.biaoqing.pocket;
 import static android.view.WindowManager.LayoutParams.*;
 import static cn.biaoqing.pocket.Ui.*;
 
+import android.animation.ValueAnimator;
 import android.app.*;
 import android.content.*;
 import android.content.pm.ServiceInfo;
@@ -11,6 +12,7 @@ import android.graphics.*;
 import android.os.*;
 import android.provider.Settings;
 import android.view.*;
+import android.view.animation.DecelerateInterpolator;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.*;
 import androidx.core.content.ContextCompat;
@@ -22,6 +24,8 @@ public final class BubbleService extends Service {
   private Ui ui;
   private ImageView bubble;
   private WindowManager.LayoutParams icon;
+  private final ValueAnimator snap = new ValueAnimator();
+  private boolean dockRight, trackingIcon;
   private FrameLayout shield;
   private SearchPanel panel;
   private StickerPreview preview;
@@ -74,7 +78,7 @@ public final class BubbleService extends Service {
         new Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.search)
             .setContentTitle("表情口袋 · 悬浮球已开启")
-            .setContentText("轻触悬浮球搜标签或描述，拖动可调整位置")
+            .setContentText("轻触悬浮球搜标签或描述，拖动松手后自动靠边")
             .setContentIntent(home)
             .setOngoing(true)
             .addAction(
@@ -114,10 +118,29 @@ public final class BubbleService extends Service {
     return p;
   }
 
-  private void clamp() {
+  private Point iconLimits() {
     Point p = size();
-    icon.x = Math.max(0, Math.min(icon.x, p.x - icon.width));
-    icon.y = Math.max(0, Math.min(icon.y, p.y - icon.height - ui.dp(45)));
+    return new Point(Math.max(0, p.x - icon.width), Math.max(0, p.y - icon.height - ui.dp(45)));
+  }
+
+  private void moveIcon(int x, int y) {
+    icon.x = x;
+    icon.y = y;
+    if (bubble.isAttachedToWindow()) wm.updateViewLayout(bubble, icon);
+  }
+
+  private void dockIcon(boolean animate) {
+    snap.cancel();
+    Point limits = iconLimits();
+    int target = dockRight ? limits.x : 0;
+    int y = Math.max(0, Math.min(icon.y, limits.y));
+    if (animate && icon.x != target && ValueAnimator.areAnimatorsEnabled()) {
+      icon.y = y;
+      snap.setIntValues(icon.x, target);
+      snap.start();
+    } else {
+      moveIcon(target, y);
+    }
   }
 
   private void addIcon() {
@@ -133,9 +156,15 @@ public final class BubbleService extends Service {
             PixelFormat.TRANSLUCENT);
     icon.gravity = Gravity.TOP | Gravity.START;
     SharedPreferences prefs = getSharedPreferences("bubble", 0);
-    icon.x = prefs.getInt("x", size().x - ui.dp(59));
+    // Older versions saved an absolute x. Keep the side across display width changes.
+    int right = iconLimits().x;
+    dockRight = prefs.getBoolean("right", prefs.getInt("x", right) * 2 >= right);
     icon.y = prefs.getInt("y", size().y / 3);
-    clamp();
+    snap.setDuration(180);
+    snap.setInterpolator(new DecelerateInterpolator());
+    snap.addUpdateListener(a -> moveIcon((int) a.getAnimatedValue(), icon.y));
+    dockIcon(false);
+    if (!prefs.contains("right")) prefs.edit().putBoolean("right", dockRight).apply();
     int slop = ViewConfiguration.get(this).getScaledTouchSlop();
     bubble.setOnClickListener(v -> expand());
     bubble.setOnTouchListener(
@@ -148,6 +177,8 @@ public final class BubbleService extends Service {
           public boolean onTouch(View v, MotionEvent e) {
             switch (e.getActionMasked()) {
               case MotionEvent.ACTION_DOWN:
+                snap.cancel();
+                trackingIcon = true;
                 left = icon.x;
                 top = icon.y;
                 x = e.getRawX();
@@ -155,18 +186,33 @@ public final class BubbleService extends Service {
                 moved = false;
                 return true;
               case MotionEvent.ACTION_MOVE:
+              case MotionEvent.ACTION_UP:
+                if (!trackingIcon) return true;
                 int dx = Math.round(e.getRawX() - x), dy = Math.round(e.getRawY() - y);
                 if (Math.abs(dx) + Math.abs(dy) > slop) moved = true;
                 if (moved) {
-                  icon.x = left + dx;
-                  icon.y = top + dy;
-                  clamp();
-                  if (bubble.isAttachedToWindow()) wm.updateViewLayout(bubble, icon);
+                  Point limit = iconLimits();
+                  moveIcon(
+                      Math.max(0, Math.min(left + dx, limit.x)),
+                      Math.max(0, Math.min(top + dy, limit.y)));
+                  if (e.getActionMasked() == MotionEvent.ACTION_UP) {
+                    dockRight = icon.x * 2 >= limit.x;
+                    prefs.edit().putBoolean("right", dockRight).putInt("y", icon.y).apply();
+                  }
+                }
+                if (e.getActionMasked() == MotionEvent.ACTION_UP) {
+                  trackingIcon = false;
+                  dockIcon(moved);
+                  if (!moved) v.performClick();
                 }
                 return true;
-              case MotionEvent.ACTION_UP:
-                if (moved) prefs.edit().putInt("x", icon.x).putInt("y", icon.y).apply();
-                else v.performClick();
+              case MotionEvent.ACTION_CANCEL:
+              case MotionEvent.ACTION_POINTER_DOWN:
+                if (trackingIcon) {
+                  trackingIcon = false;
+                  icon.y = top;
+                  dockIcon(true);
+                }
                 return true;
               default:
                 return true;
@@ -424,15 +470,16 @@ public final class BubbleService extends Service {
   public void onConfigurationChanged(Configuration c) {
     super.onConfigurationChanged(c);
     collapse();
+    trackingIcon = false;
     if (bubble != null && bubble.isAttachedToWindow()) {
-      clamp();
-      wm.updateViewLayout(bubble, icon);
+      dockIcon(false);
     }
   }
 
   @Override
   public void onDestroy() {
     running = false;
+    snap.cancel();
     unregisterReceiver(dismissPicker);
     collapse();
     if (bubble != null && bubble.isAttachedToWindow()) wm.removeViewImmediate(bubble);

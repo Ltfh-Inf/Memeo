@@ -1396,6 +1396,107 @@ public class PocketTest {
     helper.destroy();
   }
 
+  private final class FloatingIcon implements AutoCloseable {
+    final org.robolectric.android.controller.ServiceController<BubbleService> helper;
+    final BubbleService host;
+    final ImageView view;
+    final WindowManager.LayoutParams position;
+    final int right;
+
+    FloatingIcon() throws Exception {
+      ShadowSettings.setCanDrawOverlays(true);
+      helper = Robolectric.buildService(BubbleService.class).create();
+      host = helper.get();
+      host.onStartCommand(new Intent(), 0, 0);
+      view = ReflectionHelpers.getField(host, "bubble");
+      waitFor(() -> view.isAttachedToWindow() && view.getWidth() > 0);
+      position = (WindowManager.LayoutParams) view.getLayoutParams();
+      right =
+          host.getSystemService(WindowManager.class).getCurrentWindowMetrics().getBounds().width()
+              - position.width;
+    }
+
+    // Touch the center of the icon at the given screen position, even as its window moves.
+    void touch(int action, int left, int top) {
+      long now = SystemClock.uptimeMillis();
+      MotionEvent event =
+          MotionEvent.obtain(
+              now, now, action, left + position.width / 2f, top + position.height / 2f, 0);
+      event.offsetLocation(-position.x, -position.y);
+      assertTrue(view.dispatchTouchEvent(event));
+      event.recycle();
+    }
+
+    void down() {
+      touch(MotionEvent.ACTION_DOWN, position.x, position.y);
+    }
+
+    void settle(int expectedX, int expectedY) {
+      Shadows.shadowOf(Looper.getMainLooper()).idleFor(400, TimeUnit.MILLISECONDS);
+      assertEquals(expectedX, position.x);
+      assertEquals(expectedY, position.y);
+      assertTrue(view.isShown());
+      assertNull(ReflectionHelpers.getField(host, "panel"));
+    }
+
+    public void close() {
+      helper.destroy();
+    }
+  }
+
+  @Test
+  public void draggingSnapsToNearestSideKeepsHeightAndStillAllowsTapping() throws Exception {
+    try (FloatingIcon icon = new FloatingIcon()) {
+      assertEquals(icon.right, icon.position.x);
+      icon.down();
+      icon.touch(MotionEvent.ACTION_MOVE, icon.right / 3, 360);
+      assertEquals(icon.right / 3, icon.position.x);
+      icon.touch(MotionEvent.ACTION_UP, icon.right / 3, 360);
+      icon.settle(0, 360);
+      icon.down();
+      icon.touch(MotionEvent.ACTION_MOVE, icon.right / 3, 500);
+      icon.touch(MotionEvent.ACTION_UP, icon.right * 2 / 3, 550);
+      icon.settle(icon.right, 550);
+      icon.down();
+      icon.touch(MotionEvent.ACTION_UP, icon.right - 1, 549);
+      waitFor(() -> !icon.view.isShown());
+      assertNotNull(ReflectionHelpers.getField(icon.host, "panel"));
+    }
+  }
+
+  @Test
+  public void oldPositionDocksOnUpgradeAndNewSideSurvivesRestart() throws Exception {
+    app.getSharedPreferences("bubble", 0).edit().putInt("x", 110).putInt("y", 300).commit();
+    try (FloatingIcon icon = new FloatingIcon()) {
+      icon.settle(0, 300);
+      icon.down();
+      icon.touch(MotionEvent.ACTION_UP, icon.right * 3 / 4, 420);
+      // Stop the service before the animation finishes.
+    }
+    try (FloatingIcon icon = new FloatingIcon()) {
+      icon.settle(icon.right, 420);
+    }
+  }
+
+  @Test
+  public void grabbingDuringSnapTakesOverAndCancelledDragDoesNotOpenPicker() throws Exception {
+    try (FloatingIcon icon = new FloatingIcon()) {
+      icon.down();
+      icon.touch(MotionEvent.ACTION_MOVE, icon.right / 3, 520);
+      icon.touch(MotionEvent.ACTION_UP, icon.right / 3, 520);
+      icon.down();
+      icon.touch(MotionEvent.ACTION_MOVE, icon.right * 2 / 3, 750);
+      Shadows.shadowOf(Looper.getMainLooper()).idleFor(400, TimeUnit.MILLISECONDS);
+      assertEquals(icon.right * 2 / 3, icon.position.x);
+      icon.touch(MotionEvent.ACTION_UP, icon.right * 2 / 3, 750);
+      icon.settle(icon.right, 750);
+      icon.down();
+      icon.touch(MotionEvent.ACTION_MOVE, 55, 580);
+      icon.touch(MotionEvent.ACTION_CANCEL, 55, 580);
+      icon.settle(icon.right, 750);
+    }
+  }
+
   @Test
   public void bubbleStaysCenteredWhileFocusingSearch() throws Exception {
     try (Incoming img = image()) {
