@@ -14,23 +14,28 @@ final class PictureDrag {
   private final Ui ui;
   private final FrameLayout window;
   private final WindowManager wm;
-  private final Runnable accepted;
+  private final Runnable accepted, rejected;
   private final WindowManager.LayoutParams prior = new WindowManager.LayoutParams();
   private final Runnable timeout = () -> end(false);
   private boolean dragging;
   private final Object token = new Object();
 
-  PictureDrag(Ui ui, FrameLayout window, WindowManager wm, Runnable accepted) {
+  PictureDrag(Ui ui, FrameLayout window, WindowManager wm, Runnable accepted, Runnable rejected) {
     this.window = window;
     this.wm = wm;
     this.accepted = accepted;
+    this.rejected = rejected;
     this.ui = ui;
+  }
+
+  boolean active() {
+    return dragging;
   }
 
   void start(ImageView image, Sticker item) {
     if (dragging
         || image.getDrawable() == null
-        || !image.isAttachedToWindow()
+        || !window.isAttachedToWindow()
         || image.getWidth() == 0
         || image.getHeight() == 0) return;
     prior.copyFrom((WindowManager.LayoutParams) window.getLayoutParams());
@@ -66,7 +71,8 @@ final class PictureDrag {
           }
         };
     try {
-      if (image.startDragAndDrop(Delivery.clip(item), shadow, token, GRANTS)) {
+      // Anchor to the overlay's stable view root. A scrolling grid recycles its ImageViews.
+      if (window.startDragAndDrop(Delivery.clip(item), shadow, token, GRANTS)) {
         suspend();
         return;
       }
@@ -77,7 +83,8 @@ final class PictureDrag {
       }
     }
     cancel();
-    ui.toast("无法启动拖放，可点 QQ 选择联系人");
+    ui.toast("未能启动拖放");
+    rejected.run();
   }
 
   private void suspend() {
@@ -100,7 +107,8 @@ final class PictureDrag {
     if (result) accepted.run();
     else {
       wm.updateViewLayout(window, prior);
-      ui.toast("没有接收到图片的窗口，可点 QQ 选择联系人");
+      ui.toast("目标未接收图片");
+      rejected.run();
     }
   }
 

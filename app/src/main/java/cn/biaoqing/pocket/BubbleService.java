@@ -290,7 +290,18 @@ public final class BubbleService extends Service {
 
   boolean drag(ImageView image, Sticker item) {
     if (shield != null) {
-      if (dragSession == null) dragSession = new PictureDrag(ui, shield, wm, this::collapse);
+      if (dragSession != null && dragSession.active()) return true;
+      getSystemService(InputMethodManager.class)
+          .hideSoftInputFromWindow(shield.getWindowToken(), 0);
+      dragSession =
+          new PictureDrag(
+              ui,
+              shield,
+              wm,
+              this::collapse,
+              () -> {
+                if (shield != null && shield.getChildCount() == 1) preview(item);
+              });
       dragSession.start(image, item);
     }
     return true;

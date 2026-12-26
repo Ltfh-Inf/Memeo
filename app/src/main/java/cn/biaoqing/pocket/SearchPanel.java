@@ -37,12 +37,18 @@ final class SearchPanel extends LinearLayout {
   private final Runnable reload = this::refresh;
   private boolean failed;
   private boolean qqShare;
+  private ImageView armedImage;
+  private Sticker armedSticker;
+  private float pointerX, pointerY, startX, startY;
+  private boolean touching;
+  private final int dragSlop;
   private TextView copyMode, qqMode;
 
   SearchPanel(Context c, boolean compact, boolean direct, Pick select, Pick hold, Runnable close) {
     super(c);
     ui = new Ui(c);
     pocket = Pocket.get(c);
+    dragSlop = ViewConfiguration.get(c).getScaledTouchSlop();
     this.compact = compact;
     this.direct = direct;
     this.select = select;
@@ -138,7 +144,22 @@ final class SearchPanel extends LinearLayout {
         });
     grid.setOnItemLongClickListener(
         (p, v, i, id) -> {
-          runAction(adapter.getItem(i), hold);
+          // Keep a stationary long press for preview. Only a deliberate move starts a drag.
+          Sticker s = adapter.getItem(i);
+          if (touching && getContext() instanceof BubbleService && v instanceof Tile) {
+            ImageView image = ((Tile) v).image;
+            if (!s.uri.toString().equals(image.getTag()) || image.getDrawable() == null) {
+              ui.toast("图片载入中，请稍后再拖");
+              return true;
+            }
+            armedSticker = s;
+            armedImage = image;
+            startX = pointerX;
+            startY = pointerY;
+            image.animate().scaleX(.91f).scaleY(.91f).setDuration(80).start();
+            return true;
+          }
+          runAction(s, hold);
           return true;
         });
     empty = ui.text("", 15, MUTED, false);
@@ -155,6 +176,57 @@ final class SearchPanel extends LinearLayout {
           filter(true);
           tint();
         });
+  }
+
+  private void disarm() {
+    if (armedImage != null) {
+      armedImage.animate().cancel();
+      armedImage.setScaleX(1f);
+      armedImage.setScaleY(1f);
+      armedImage = null;
+      armedSticker = null;
+    }
+  }
+
+  @Override
+  public boolean dispatchTouchEvent(MotionEvent event) {
+    int action = event.getActionMasked();
+    pointerX = event.getX();
+    pointerY = event.getY();
+    if (action == MotionEvent.ACTION_DOWN
+        || action == MotionEvent.ACTION_CANCEL
+        || action == MotionEvent.ACTION_POINTER_DOWN) {
+      disarm();
+      touching = action == MotionEvent.ACTION_DOWN;
+    }
+    if (action == MotionEvent.ACTION_UP) touching = false;
+    if (armedImage != null) {
+      if (action == MotionEvent.ACTION_MOVE
+          && Math.hypot(pointerX - startX, pointerY - startY) < dragSlop) return true;
+      if (action == MotionEvent.ACTION_MOVE || action == MotionEvent.ACTION_UP) {
+        ImageView source = armedImage;
+        Sticker item = armedSticker;
+        disarm();
+        touching = false;
+        // Cancel the grid click so a drag never also copies or starts a share.
+        MotionEvent cancel = MotionEvent.obtain(event);
+        cancel.setAction(MotionEvent.ACTION_CANCEL);
+        super.dispatchTouchEvent(cancel);
+        cancel.recycle();
+        // A GridView relayout may detach or reuse the tile while the finger is down.
+        // Only use an image bound to the original URI and still in these results.
+        if (!source.isAttachedToWindow() || !item.uri.toString().equals(source.getTag())) {
+          ImageView rebound = grid.findViewWithTag(item.uri.toString());
+          if (rebound != null && rebound.getDrawable() != null) source = rebound;
+        }
+        if (!item.uri.toString().equals(source.getTag())
+            || results.stream().noneMatch(s -> s.uri.equals(item.uri))) return true;
+        if (action == MotionEvent.ACTION_UP) runAction(item, hold);
+        else ((BubbleService) getContext()).drag(source, item);
+        return true;
+      }
+    }
+    return super.dispatchTouchEvent(event);
   }
 
   private void setQqShare(boolean enabled) {
@@ -221,6 +293,8 @@ final class SearchPanel extends LinearLayout {
 
   @Override
   protected void onDetachedFromWindow() {
+    disarm();
+    touching = false;
     ++version;
     removeCallbacks(reload);
     pocket.changes.remove(changed);
@@ -298,8 +372,10 @@ final class SearchPanel extends LinearLayout {
     boolean accepts =
         keyboard != null && Delivery.acceptsImages(keyboard.getCurrentInputEditorInfo());
     String suffix = "  ·  点图编辑标签，长按分享";
-    if (compact && !direct) suffix = qqShare ? "  ·  需选联系人" : "  ·  长按预览";
-    if (direct) {
+    if (compact && !direct) suffix = qqShare ? "  ·  需选联系人" : "  ·  按住拖出";
+    if (direct && getContext() instanceof BubbleService)
+      suffix = accepts ? "  ·  点图插入，按住拖出" : "  ·  按住图片拖到聊天框";
+    else if (direct) {
       if (accepts) suffix = "  ·  点图尝试插入，长按分享";
       else if (keyboard != null && keyboard.inQQ()) suffix = "  ·  QQ 未声明接收图片，点图预览";
       else suffix = "  ·  点图复制，长按分享";

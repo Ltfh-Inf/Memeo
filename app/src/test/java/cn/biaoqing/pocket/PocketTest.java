@@ -299,6 +299,92 @@ public class PocketTest {
     helper.destroy();
   }
 
+  private boolean thumbnail(View v) {
+    ImageView image = find(v, ImageView.class, null);
+    return image != null
+        && image.getDrawable() instanceof android.graphics.drawable.BitmapDrawable
+        && ((android.graphics.drawable.BitmapDrawable) image.getDrawable()).getBitmap() != null;
+  }
+
+  private void holdTile(SearchPanel panel, boolean move) {
+    View tile = panel.grid.getChildAt(0);
+    Rect r = new Rect(0, 0, tile.getWidth(), tile.getHeight());
+    panel.offsetDescendantRectToMyCoords(tile, r);
+    long start = SystemClock.uptimeMillis();
+    MotionEvent down =
+        MotionEvent.obtain(start, start, MotionEvent.ACTION_DOWN, r.centerX(), r.centerY(), 0);
+    panel.dispatchTouchEvent(down);
+    down.recycle();
+    Shadows.shadowOf(Looper.getMainLooper())
+        .idleFor(ViewConfiguration.getLongPressTimeout() + 120, TimeUnit.MILLISECONDS);
+    assertNotNull(org.robolectric.util.ReflectionHelpers.getField(panel, "armedImage"));
+    MotionEvent tiny =
+        MotionEvent.obtain(
+            start,
+            SystemClock.uptimeMillis(),
+            MotionEvent.ACTION_MOVE,
+            r.centerX() + 1,
+            r.centerY() + 1,
+            0);
+    panel.dispatchTouchEvent(tiny);
+    tiny.recycle();
+    assertNotNull(org.robolectric.util.ReflectionHelpers.getField(panel, "armedImage"));
+    MotionEvent finish =
+        MotionEvent.obtain(
+            start,
+            SystemClock.uptimeMillis() + 20,
+            move ? MotionEvent.ACTION_MOVE : MotionEvent.ACTION_UP,
+            r.centerX(),
+            r.centerY() + (move ? 90 : 0),
+            0);
+    panel.dispatchTouchEvent(finish);
+    finish.recycle();
+    assertNull(org.robolectric.util.ReflectionHelpers.getField(panel, "armedImage"));
+  }
+
+  @Test
+  public void longPressWithoutMovingStillPreviews() throws Exception {
+    try (Incoming image = image()) {
+      db.save(image, "叼花");
+    }
+    ShadowSettings.setCanDrawOverlays(true);
+    var helper = Robolectric.buildService(BubbleService.class).create();
+    BubbleService service = helper.get();
+    service.onStartCommand(new Intent(), 0, 0);
+    service.expand();
+    SearchPanel panel = org.robolectric.util.ReflectionHelpers.getField(service, "panel");
+    waitFor(() -> panel.grid.getChildCount() == 1 && thumbnail(panel.grid.getChildAt(0)));
+    holdTile(panel, false);
+    waitFor(() -> panel.getVisibility() == View.GONE);
+    assertNull(org.robolectric.util.ReflectionHelpers.getField(service, "dragSession"));
+    assertNull(Shadows.shadowOf((Application) app).getNextStartedActivity());
+    helper.destroy();
+  }
+
+  @Test
+  public void dragGestureNeverStartsShareOrCopies() throws Exception {
+    try (Incoming image = image()) {
+      db.save(image, "叼花");
+    }
+    ClipboardManager clipboard = app.getSystemService(ClipboardManager.class);
+    clipboard.setPrimaryClip(ClipData.newPlainText("before", "unchanged"));
+    ShadowSettings.setCanDrawOverlays(true);
+    var helper = Robolectric.buildService(BubbleService.class).create();
+    BubbleService service = helper.get();
+    service.onStartCommand(new Intent(), 0, 0);
+    service.expand();
+    SearchPanel panel = org.robolectric.util.ReflectionHelpers.getField(service, "panel");
+    waitFor(() -> panel.grid.getChildCount() == 1 && thumbnail(panel.grid.getChildAt(0)));
+    holdTile(panel, true);
+    PictureDrag drag = org.robolectric.util.ReflectionHelpers.getField(service, "dragSession");
+    assertNotNull(drag);
+    Shadows.shadowOf(Looper.getMainLooper()).idleFor(21, TimeUnit.SECONDS);
+    assertFalse(drag.active());
+    assertNull(Shadows.shadowOf((Application) app).getNextStartedActivity());
+    assertEquals("unchanged", clipboard.getPrimaryClip().getItemAt(0).getText());
+    helper.destroy();
+  }
+
   @Test
   public void floatingSearch() throws Exception {
     try (Incoming image = image()) {
@@ -355,11 +441,8 @@ public class PocketTest {
     SearchPanel overlay = org.robolectric.util.ReflectionHelpers.getField(service, "panel");
     waitFor(() -> overlay.grid.getCount() == 36);
     overlay.query.setText("粉发");
-    waitFor(
-        () ->
-            overlay.grid.getChildCount() >= 5
-                && find(overlay.grid.getChildAt(4), ImageView.class, null).getDrawable() != null);
-    find(overlay, TextView.class, "QQ 分享").performClick();
+    waitFor(() -> overlay.grid.getChildCount() >= 5 && thumbnail(overlay.grid.getChildAt(4)));
+
     overlay.query.setSelection(overlay.query.length());
     Shadows.shadowOf(Looper.getMainLooper()).idleFor(150, TimeUnit.MILLISECONDS);
     screenshot(overlay, "floating");
@@ -370,7 +453,7 @@ public class PocketTest {
       SearchPanel panel = find(root, SearchPanel.class, null);
       GridView grid = panel.grid;
       waitFor(() -> grid.getCount() == 36 && grid.getChildCount() > 6);
-      waitFor(() -> find(grid.getChildAt(6), ImageView.class, null).getDrawable() != null);
+      waitFor(() -> thumbnail(grid.getChildAt(6)));
       screenshot(root, "home");
       panel.query.setText("粉发");
       waitFor(

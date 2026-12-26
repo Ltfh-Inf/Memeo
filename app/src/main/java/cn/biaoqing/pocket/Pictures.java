@@ -18,12 +18,18 @@ final class Pictures {
               : ImageDecoder.createSource(file);
       ImageDecoder.OnHeaderDecodedListener size =
           (decoder, info, src) -> {
+            // The drag shadow can be drawn on a software canvas.
+            decoder.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE);
             int m = Math.max(info.getSize().getWidth(), info.getSize().getHeight());
             if (m > max) decoder.setTargetSampleSize((m + max - 1) / max);
           };
-      if (!animate)
-        return new BitmapDrawable(c.getResources(), ImageDecoder.decodeBitmap(source, size));
-      return ImageDecoder.decodeDrawable(source, size);
+      try {
+        if (!animate)
+          return new BitmapDrawable(c.getResources(), ImageDecoder.decodeBitmap(source, size));
+        return ImageDecoder.decodeDrawable(source, size);
+      } catch (IOException | RuntimeException unsupported) {
+        // Some providers only expose a sequential stream. Try the sampled first frame.
+      }
     }
     BitmapFactory.Options opts = new BitmapFactory.Options();
     opts.inJustDecodeBounds = true;
