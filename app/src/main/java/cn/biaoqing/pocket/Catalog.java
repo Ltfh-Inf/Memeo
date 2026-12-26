@@ -20,7 +20,7 @@ final class Catalog extends SQLiteOpenHelper {
   private final ContentResolver resolver;
 
   Catalog(Context app) {
-    super(app, "tags.db", null, 1);
+    super(app, "tags.db", null, 2);
     resolver = app.getContentResolver();
     setWriteAheadLoggingEnabled(true);
   }
@@ -29,12 +29,25 @@ final class Catalog extends SQLiteOpenHelper {
   public void onCreate(SQLiteDatabase db) {
     db.execSQL(
         "CREATE TABLE tagged (id INTEGER PRIMARY KEY,digest TEXT NOT NULL,tags TEXT NOT NULL,mime"
-            + " TEXT NOT NULL)");
+            + " TEXT NOT NULL, uses INTEGER NOT NULL DEFAULT 0, last_used INTEGER NOT NULL DEFAULT"
+            + " 0)");
     db.execSQL("CREATE INDEX by_digest ON tagged(digest)");
   }
 
   @Override
-  public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {}
+  public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
+    if (oldVersion < 2) {
+      db.execSQL("ALTER TABLE tagged ADD COLUMN uses INTEGER NOT NULL DEFAULT 0");
+      db.execSQL("ALTER TABLE tagged ADD COLUMN last_used INTEGER NOT NULL DEFAULT 0");
+    }
+  }
+
+  void recordUse(Sticker item) {
+    getWritableDatabase()
+        .execSQL(
+            "UPDATE tagged SET uses=uses+1,last_used=? WHERE id=? AND digest=?",
+            new Object[] {System.currentTimeMillis(), id(item.uri), item.digest});
+  }
 
   private long id(Uri uri) {
     long n = ContentUris.parseId(uri);
@@ -50,10 +63,14 @@ final class Catalog extends SQLiteOpenHelper {
 
   // Start from our registrations, never enumerate unregistered photos in the album.
   List<Sticker> list() {
-    return list(null);
+    return list(null, false);
   }
 
-  private List<Sticker> list(String digest) {
+  List<Sticker> byUsage() {
+    return list(null, true);
+  }
+
+  private List<Sticker> list(String digest, boolean byUsage) {
     List<Sticker> rows = new ArrayList<>();
     try (Cursor c =
         getReadableDatabase()
@@ -64,7 +81,7 @@ final class Catalog extends SQLiteOpenHelper {
                 digest == null ? null : new String[] {digest},
                 null,
                 null,
-                "id DESC")) {
+                byUsage ? "uses DESC, last_used DESC, id DESC" : "id DESC")) {
       while (c.moveToNext()) {
         long id = c.getLong(c.getColumnIndexOrThrow("id"));
         rows.add(
@@ -72,7 +89,8 @@ final class Catalog extends SQLiteOpenHelper {
                 ContentUris.withAppendedId(ALBUM, id),
                 c.getString(c.getColumnIndexOrThrow("tags")),
                 c.getString(c.getColumnIndexOrThrow("mime")),
-                c.getString(c.getColumnIndexOrThrow("digest"))));
+                c.getString(c.getColumnIndexOrThrow("digest")),
+                c.getLong(c.getColumnIndexOrThrow("uses"))));
       }
     }
     List<Sticker> available = new ArrayList<>();
@@ -126,7 +144,7 @@ final class Catalog extends SQLiteOpenHelper {
   // Writes run serially. Keep temporarily missing rows so restoring the same MediaStore ID restores
   // its tags.
   boolean save(Incoming image, String tags) throws IOException {
-    for (Sticker s : list(image.digest)) {
+    for (Sticker s : list(image.digest, false)) {
       if (!exists(s)) continue;
       String merged = Tags.join(s.tags + " " + tags);
       if (!s.tags.equals(merged)) edit(s, merged);

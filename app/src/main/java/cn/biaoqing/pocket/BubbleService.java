@@ -197,9 +197,10 @@ public final class BubbleService extends Service {
               getLocationOnScreen(origin);
               int available = MeasureSpec.getSize(h) - getPaddingBottom();
               FrameLayout.LayoutParams layout = (FrameLayout.LayoutParams) panel.getLayoutParams();
-              if (panel.searchOnly()) {
+              if (panel.centered()) {
                 layout.gravity = Gravity.CENTER;
-                layout.height = WRAP_CONTENT;
+                layout.height =
+                    Math.min(panel.preferredHeight(), Math.max(ui.dp(155), available - ui.dp(24)));
                 layout.topMargin = 0;
               } else {
                 TapArea area = chatBounds(size().y, available + origin[1]);
@@ -293,7 +294,7 @@ public final class BubbleService extends Service {
             ui,
             shield,
             wm,
-            this::collapse,
+            () -> accepted(s),
             reason -> {
               if (shield != null && panel != null) {
                 panel.dismissTyping();
@@ -301,6 +302,20 @@ public final class BubbleService extends Service {
               }
             });
     dragSession.start(source, s);
+  }
+
+  // A successful system drop is the only feedback we have from the receiving app.
+  private void accepted(Sticker sticker) {
+    Pocket pocket = Pocket.get(this);
+    pocket.writes.execute(
+        () -> {
+          try {
+            pocket.catalog.recordUse(sticker);
+          } catch (android.database.sqlite.SQLiteException ignored) {
+            // A local statistics write must never trigger another send.
+          }
+        });
+    collapse();
   }
 
   private void collapse() {

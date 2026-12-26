@@ -33,16 +33,25 @@ final class Tags {
   }
 
   static List<String> common(List<Sticker> all) {
+    return common(all, false);
+  }
+
+  static List<String> common(List<Sticker> all, boolean byUsage) {
+    Map<String, Long> usage = new HashMap<>();
     Map<String, Integer> counts = new LinkedHashMap<>();
     Map<String, String> labels = new LinkedHashMap<>();
     for (Sticker s : all)
       for (String word : split(s.tags)) {
         String key = key(word);
         counts.merge(key, 1, Integer::sum);
+        if (byUsage) usage.merge(key, s.uses, Long::sum);
         labels.putIfAbsent(key, word);
       }
     List<String> keys = new ArrayList<>(counts.keySet());
-    keys.sort((x, y) -> Integer.compare(counts.get(y), counts.get(x)));
+    keys.sort(
+        Comparator.<String>comparingLong(k -> usage.getOrDefault(k, 0L))
+            .thenComparingInt(counts::get)
+            .reversed());
     List<String> result = new ArrayList<>();
     for (String k : keys) result.add(labels.get(k));
     return result;

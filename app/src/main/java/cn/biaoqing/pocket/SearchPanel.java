@@ -20,11 +20,11 @@ final class SearchPanel extends LinearLayout {
   private final Ui ui;
   private final Pocket pocket;
   final EditText query;
-  final GridView grid;
+  final StickerGrid grid;
   final TextView count, empty;
   final LinearLayout chips;
   private final HorizontalScrollView strip;
-  private final Adapter adapter = new Adapter();
+  private final TextView scrollHint;
 
   private List<Sticker> all = Collections.emptyList(), results = Collections.emptyList();
   private final Set<String> selected = new LinkedHashSet<>();
@@ -35,9 +35,8 @@ final class SearchPanel extends LinearLayout {
   private final Runnable changed = this::schedule;
   private final Runnable reload = this::refresh;
   private boolean failed;
-  private final TapPage tapPage;
   private final Runnable clearHint = () -> tapHint(null);
-  private boolean searchOnly;
+  private boolean centered;
   private ValueAnimator reveal;
 
   void tapHint(String hint) {
@@ -47,20 +46,21 @@ final class SearchPanel extends LinearLayout {
     if (hint != null) postDelayed(clearHint, 3200L);
   }
 
-  boolean searchOnly() {
-    return searchOnly;
+  boolean centered() {
+    return centered;
   }
 
   boolean canSend() {
-    return reveal != null && reveal.getAnimatedFraction() >= 1f;
+    return reveal == null || reveal.getAnimatedFraction() >= 1f;
   }
 
   int preferredHeight() {
     if (results.isEmpty()) return ui.dp(245);
     int columnsWidth = Math.min(440, getResources().getConfiguration().screenWidthDp - 24);
     int side = Math.min(126, Math.max(85, (columnsWidth - 38) / 3));
-    int rows = results.size() > 3 ? 2 : 1;
-    return ui.dp(119 + side * rows + (rows - 1) * 7 + (results.size() > 6 ? 47 : 0));
+    int rows = grid.rows();
+    return ui.dp(
+        119 + side * rows + (rows - 1) * 7 + (scrollHint.getVisibility() == VISIBLE ? 25 : 0));
   }
 
   void dismissTyping() {
@@ -81,7 +81,7 @@ final class SearchPanel extends LinearLayout {
     ui = new Ui(c);
     pocket = Pocket.get(c);
     compact = c instanceof BubbleService;
-    searchOnly = compact;
+    centered = compact;
     if (compact) setFocusableInTouchMode(true);
     setOrientation(VERTICAL);
     observer =
@@ -98,7 +98,7 @@ final class SearchPanel extends LinearLayout {
     }
     LinearLayout bar = ui.box(false);
     bar.setPadding(ui.dp(11), 0, 0, 0);
-    bar.setBackground(ui.round(WHITE, 17));
+    bar.setBackground(ui.round(compact ? SOFT : WHITE, 17));
     bar.addView(ui.logo(R.drawable.search), ui.dp(21), ui.dp(21));
     query = ui.input("搜标签，如「爱莉 猫猫」");
     query.setImeOptions(EditorInfo.IME_ACTION_SEARCH | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
@@ -116,9 +116,7 @@ final class SearchPanel extends LinearLayout {
             MUTED,
             v -> {
               query.setText("");
-              query.requestFocus();
-              c.getSystemService(InputMethodManager.class)
-                  .showSoftInput(query, InputMethodManager.SHOW_IMPLICIT);
+              beginTyping();
             });
     clear.setContentDescription("清空搜索");
     clear.setTextSize(22);
@@ -129,20 +127,12 @@ final class SearchPanel extends LinearLayout {
     if (compact) {
       TextView dismiss = ui.button("收起", Color.TRANSPARENT, VIOLET, v -> close.run());
       dismiss.setPadding(ui.dp(10), 0, ui.dp(2), 0);
-      dismiss.setVisibility(GONE);
       head.addView(dismiss);
-      // Only a deliberate tap can focus the field when the overlay gains window focus.
       query.setFocusable(false);
-      OnClickListener open =
-          v -> {
-            if (!searchOnly) return;
-            searchOnly = false;
-            dismiss.setVisibility(VISIBLE);
-            bar.setBackground(ui.round(SOFT, 17));
-            openResults();
-          };
-      query.setOnClickListener(open);
-      setOnClickListener(open);
+      OnClickListener type = v -> beginTyping();
+      query.setOnClickListener(type);
+      bar.setOnClickListener(type);
+      setClickable(true);
     }
     addView(head);
     chips = ui.box(false);
@@ -152,9 +142,7 @@ final class SearchPanel extends LinearLayout {
     empty.setGravity(Gravity.CENTER);
     empty.setLineSpacing(ui.dp(6), 1);
     if (compact) {
-      empty.setVisibility(GONE);
       FrameLayout tags = new FrameLayout(c);
-      tags.setVisibility(GONE);
       tags.addView(strip);
       count.setBackgroundColor(WHITE);
       count.setTextColor(0xff94430b);
@@ -163,54 +151,36 @@ final class SearchPanel extends LinearLayout {
       count.setClickable(true);
       tags.addView(count);
       ui.block(this, tags, ui.dp(51));
-      grid = null;
-      tapPage = new TapPage((BubbleService) c);
-      tapPage.setVisibility(GONE);
-      ui.weight(this, tapPage);
-      ui.weight(this, empty);
     } else {
-      tapPage = null;
       ui.block(this, strip, ui.dp(51));
       ui.block(this, count, ui.dp(33));
-      grid = new GridView(c);
-      grid.setNumColumns(Math.max(3, getResources().getConfiguration().screenWidthDp / 123));
-      grid.setHorizontalSpacing(ui.dp(7));
-      grid.setVerticalSpacing(ui.dp(7));
-      grid.setVerticalScrollBarEnabled(false);
-      grid.setAdapter(adapter);
-      grid.setOnItemClickListener((p, v, i, id) -> edit(adapter.getItem(i)));
-      FrameLayout body = new FrameLayout(c);
-      body.addView(grid);
-      body.addView(empty);
-      grid.setEmptyView(empty);
-      ui.weight(this, body);
     }
+    grid = new StickerGrid(c, this::canSend);
+    if (!compact)
+      grid.setOnItemClickListener((p, v, i, id) -> edit((Sticker) grid.getItemAtPosition(i)));
+    FrameLayout body = new FrameLayout(c);
+    body.addView(grid);
+    body.addView(empty);
+    grid.setEmptyView(empty);
+    ui.weight(this, body);
+    if (compact) {
+      scrollHint = ui.text("上下滑动浏览  ·  按住图片，面板让开后松手", 12, MUTED, false);
+      scrollHint.setGravity(Gravity.CENTER);
+      scrollHint.setVisibility(GONE);
+      ui.block(this, scrollHint, ui.dp(25));
+    } else scrollHint = null;
     ui.change(
         query,
         () -> {
           clear.setVisibility(query.length() > 0 ? VISIBLE : GONE);
+          if (centered && !Tags.split(query.getText().toString()).isEmpty()) raisePanel();
           filter(true);
           tint();
         });
   }
 
-  private void openResults() {
-    int startTop = getTop(), startHeight = getHeight();
-    if (loaded) filter(true);
-    else empty.setVisibility(VISIBLE);
-    // Lay out at the final size once. Clipping avoids repaging while the keyboard slides in.
-    reveal = ValueAnimator.ofFloat(0f, 1f);
-    reveal.setDuration(210);
-    reveal.setInterpolator(new DecelerateInterpolator());
-    reveal.addUpdateListener(
-        a -> {
-          float progress = a.getAnimatedFraction();
-          setTranslationY((startTop - getTop()) * (1f - progress));
-          int bottom = startHeight + Math.round((getHeight() - startHeight) * progress);
-          setClipBounds(progress < 1f ? new Rect(0, 0, getWidth(), bottom) : null);
-        });
-    OneShotPreDrawListener.add(this, reveal::start);
-    requestLayout();
+  private void beginTyping() {
+    raisePanel();
     query.setFocusableInTouchMode(true);
     query.requestFocus();
     query.post(
@@ -222,12 +192,29 @@ final class SearchPanel extends LinearLayout {
         });
   }
 
+  private void raisePanel() {
+    if (!centered) return;
+    centered = false;
+    int startTop = getTop();
+    reveal = ValueAnimator.ofFloat(0f, 1f);
+    reveal.setDuration(210);
+    reveal.setInterpolator(new DecelerateInterpolator());
+    reveal.addUpdateListener(
+        a -> setTranslationY((startTop - getTop()) * (1f - a.getAnimatedFraction())));
+    OneShotPreDrawListener.add(this, reveal::start);
+    requestLayout();
+  }
+
   @Override
   protected void onMeasure(int width, int height) {
-    if (compact && !searchOnly) {
+    if (compact) {
       // Collapse the tag strip on very short layouts. Inline errors replace the strip.
       View row = (View) strip.getParent();
-      boolean small = MeasureSpec.getSize(height) < ui.dp(200);
+      int rows = grid.rows();
+      int footer = scrollHint.getVisibility() == VISIBLE ? 25 : 0;
+      boolean small =
+          MeasureSpec.getSize(height)
+              < ui.dp(Math.max(200, 119 + footer + 40 * rows + 7 * (rows - 1)));
       row.getLayoutParams().height = ui.dp(small ? 29 : 51);
       row.setVisibility(small && count.getVisibility() != VISIBLE ? GONE : VISIBLE);
     }
@@ -251,7 +238,8 @@ final class SearchPanel extends LinearLayout {
   }
 
   private void schedule() {
-    if (tapPage != null) tapPage.markStale();
+    ++version;
+    grid.setStale(true);
     removeCallbacks(reload);
     postDelayed(reload, 160);
   }
@@ -289,11 +277,12 @@ final class SearchPanel extends LinearLayout {
     pocket.reads.execute(
         () -> {
           try {
-            List<Sticker> list = pocket.catalog.list();
-            List<String> common = Tags.common(list);
+            List<Sticker> list = compact ? pocket.catalog.byUsage() : pocket.catalog.list();
+            List<String> common = Tags.common(list, compact);
             pocket.main.post(
                 () -> {
                   if (request != version) return;
+                  grid.setStale(false);
                   all = list;
                   loaded = true;
                   failed = false;
@@ -346,8 +335,12 @@ final class SearchPanel extends LinearLayout {
   }
 
   private void filter(boolean top) {
-    if (!loaded || searchOnly) return;
-    results = Tags.filter(all, query.getText().toString());
+    if (!loaded) return;
+    String words = query.getText().toString();
+    results =
+        compact && Tags.split(words).isEmpty()
+            ? all.subList(0, Math.min(all.size(), StickerGrid.FAVORITES))
+            : Tags.filter(all, words);
     String prefix = query.length() > 0 ? "匹配 " : "全部 ";
     if (!compact)
       count.setText(
@@ -360,65 +353,10 @@ final class SearchPanel extends LinearLayout {
                 ? "还没有表情\n在 QQ 或微信打开一张图\n选择「其他应用打开」→「保存到表情口袋」"
                 : "没有匹配的表情\n试试更短的标签，或少输一个词");
     if (compact) {
-      boolean any = !results.isEmpty();
-      empty.setVisibility(any ? GONE : VISIBLE);
-      tapPage.setVisibility(any ? VISIBLE : GONE);
-      tapPage.setItems(results, top);
-      requestLayout();
-    } else {
-      adapter.notifyDataSetChanged();
-      if (top) grid.setSelection(0);
+      scrollHint.setVisibility(
+          results.size() > StickerGrid.COLUMNS * StickerGrid.MAX_ROWS ? VISIBLE : GONE);
     }
-  }
-
-  private final class Tile extends FrameLayout {
-    final ImageView image;
-    final TextView gif;
-
-    Tile(Context c) {
-      super(c);
-      setBackground(ui.round(WHITE, 14));
-      setClipToOutline(true);
-      image = new ImageView(c);
-      image.setScaleType(ImageView.ScaleType.FIT_CENTER);
-      addView(image, new FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT));
-      gif = ui.text("GIF", 10, WHITE, true);
-      gif.setBackground(ui.round(0xad201e36, 6));
-      gif.setPadding(ui.dp(5), ui.dp(2), ui.dp(5), ui.dp(2));
-      FrameLayout.LayoutParams pos =
-          new FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.BOTTOM | Gravity.START);
-      pos.setMargins(ui.dp(5), 0, 0, ui.dp(5));
-      addView(gif, pos);
-    }
-
-    @Override
-    protected void onMeasure(int w, int h) {
-      super.onMeasure(w, w);
-    }
-  }
-
-  private final class Adapter extends BaseAdapter {
-    public int getCount() {
-      return results.size();
-    }
-
-    public Sticker getItem(int n) {
-      return results.get(n);
-    }
-
-    public long getItemId(int n) {
-      return ContentUris.parseId(getItem(n).uri);
-    }
-
-    @Override
-    public View getView(int i, View old, ViewGroup parent) {
-      Tile cell = old == null ? new Tile(getContext()) : (Tile) old;
-      Sticker item = getItem(i);
-      cell.setContentDescription(item.tags);
-      cell.gif.setVisibility("image/gif".equals(item.mime) ? VISIBLE : GONE);
-      if (!item.uri.toString().equals(cell.image.getTag()))
-        Pictures.show(cell.image, null, item.uri, 340, false);
-      return cell;
-    }
+    grid.setItems(results, top);
+    if (compact) requestLayout();
   }
 }
