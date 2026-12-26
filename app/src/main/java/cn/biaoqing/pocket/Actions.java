@@ -10,7 +10,7 @@ import android.view.*;
 import android.widget.*;
 
 final class Actions {
-  static LinearLayout preview(Ui ui, Sticker s, Runnable cancel, Runnable finish) {
+  static LinearLayout preview(Ui ui, Sticker s, Runnable cancel, Runnable finish, boolean refused) {
     LinearLayout sheet = ui.box(true);
     sheet.setPadding(ui.dp(15), ui.dp(12), ui.dp(15), ui.dp(15));
     sheet.setBackground(ui.round(WHITE, 22));
@@ -38,7 +38,12 @@ final class Actions {
           }
         });
     ui.gap(sheet, 9);
-    sheet.addView(ui.text("分享到 QQ 或微信后，需选择联系人。", 13, MUTED, false));
+    if (refused) sheet.addView(ui.text("QQ 未接收这张图，可点「QQ」选联系人。", 13, INK, true));
+    if (ui.c instanceof BubbleService) {
+      BubbleService host = (BubbleService) ui.c;
+      image.setOnLongClickListener(v -> host.drag(image, s));
+      sheet.addView(ui.text("按住大图拖到聊天窗口试试，或在下方分享。", 13, MUTED, false));
+    } else if (!refused) sheet.addView(ui.text("分享到 QQ 或微信后，需选择联系人。", 13, MUTED, false));
     ui.gap(sheet, 10);
     LinearLayout actions = ui.box(false);
     ui.fill(
@@ -103,7 +108,7 @@ final class Actions {
     Ui ui = new Ui(a);
     Dialog d = new Dialog(a);
     d.requestWindowFeature(Window.FEATURE_NO_TITLE);
-    d.setContentView(preview(ui, s, d::dismiss, d::dismiss));
+    d.setContentView(preview(ui, s, d::dismiss, d::dismiss, false));
     d.getWindow().setBackgroundDrawable(new ColorDrawable(0));
     d.show();
     d.getWindow()

@@ -235,6 +235,71 @@ public class PocketTest {
   }
 
   @Test
+  public void keyboardRefusalDoesNotRetryClipboardOnQQ() {
+    Sticker sticker =
+        new Sticker(
+            Uri.parse("content://media/external_primary/images/media/12"),
+            "叼花",
+            "image/png",
+            "abc");
+    EditorInfo editor = new EditorInfo();
+    editor.packageName = Delivery.QQ;
+    final int[] writes = {0};
+    InputConnection reject =
+        new BaseInputConnection(new View(app), false) {
+          @Override
+          public boolean commitContent(InputContentInfo i, int flags, Bundle opts) {
+            writes[0]++;
+            return false;
+          }
+        };
+    assertEquals(
+        StickerKeyboard.Outcome.SHOW_OPTIONS, StickerKeyboard.handoff(editor, reject, sticker));
+    editor.contentMimeTypes = new String[] {"image/gif"};
+    assertEquals(
+        StickerKeyboard.Outcome.SHOW_OPTIONS, StickerKeyboard.handoff(editor, reject, sticker));
+    assertEquals(0, writes[0]);
+    editor.contentMimeTypes = new String[] {"image/*"};
+    assertEquals(
+        StickerKeyboard.Outcome.SHOW_OPTIONS, StickerKeyboard.handoff(editor, reject, sticker));
+    assertEquals(1, writes[0]);
+    editor.packageName = Delivery.WECHAT;
+    assertEquals(StickerKeyboard.Outcome.COPY, StickerKeyboard.handoff(editor, reject, sticker));
+    editor.packageName = "other";
+    assertEquals(StickerKeyboard.Outcome.STALE, StickerKeyboard.handoff(editor, reject, sticker));
+    assertEquals(View.DRAG_FLAG_GLOBAL | View.DRAG_FLAG_GLOBAL_URI_READ, PictureDrag.GRANTS);
+  }
+
+  @Test
+  public void qqShareKeepsClipboardAndResetsAfterClose() throws Exception {
+    try (Incoming image = image()) {
+      db.save(image, "叼花");
+    }
+    ClipboardManager clipboard = app.getSystemService(ClipboardManager.class);
+    clipboard.setPrimaryClip(ClipData.newPlainText("before", "test"));
+    ShadowSettings.setCanDrawOverlays(true);
+    var helper = Robolectric.buildService(BubbleService.class).create();
+    BubbleService service = helper.get();
+    service.onStartCommand(new Intent(), 0, 0);
+    service.expand();
+    SearchPanel panel = org.robolectric.util.ReflectionHelpers.getField(service, "panel");
+    waitFor(() -> panel.grid.getCount() == 1);
+    find(panel, TextView.class, "QQ 分享").performClick();
+    assertTrue(panel.count.getText().toString().contains("需选联系人"));
+    panel.grid.performItemClick(panel.grid.getChildAt(0), 0, 0);
+    waitFor(() -> !panel.isAttachedToWindow());
+    Intent send = Shadows.shadowOf((Application) app).getNextStartedActivity();
+    assertEquals(Intent.ACTION_SEND, send.getAction());
+    assertEquals(Delivery.QQ, send.getPackage());
+    assertEquals(db.list().get(0).uri, send.getClipData().getItemAt(0).getUri());
+    assertEquals("test", clipboard.getPrimaryClip().getItemAt(0).getText());
+    service.expand();
+    SearchPanel next = org.robolectric.util.ReflectionHelpers.getField(service, "panel");
+    assertTrue(find(next, TextView.class, "复制").isSelected());
+    helper.destroy();
+  }
+
+  @Test
   public void floatingSearch() throws Exception {
     try (Incoming image = image()) {
       db.save(image, "爱莉希雅 猫猫");
@@ -294,6 +359,9 @@ public class PocketTest {
         () ->
             overlay.grid.getChildCount() >= 5
                 && find(overlay.grid.getChildAt(4), ImageView.class, null).getDrawable() != null);
+    find(overlay, TextView.class, "QQ 分享").performClick();
+    overlay.query.setSelection(overlay.query.length());
+    Shadows.shadowOf(Looper.getMainLooper()).idleFor(150, TimeUnit.MILLISECONDS);
     screenshot(overlay, "floating");
     helper.destroy();
     try (var controller = Robolectric.buildActivity(MainActivity.class).setup().visible()) {

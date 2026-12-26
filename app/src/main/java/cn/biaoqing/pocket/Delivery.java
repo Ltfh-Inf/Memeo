@@ -55,7 +55,7 @@ final class Delivery {
       ui.c.startActivity(i);
       return true;
     } catch (RuntimeException e) {
-      ui.toast("无法打开目标应用，请尝试复制图片");
+      ui.toast("未能打开分享，请在聊天中从「表情包」相册选择");
       return false;
     }
   }
@@ -63,7 +63,7 @@ final class Delivery {
   static boolean copy(Ui ui, Sticker s) {
     try {
       ui.c.getSystemService(ClipboardManager.class).setPrimaryClip(clip(s));
-      ui.toast("已复制图片，请回到聊天框粘贴");
+      if (android.os.Build.VERSION.SDK_INT < 33) ui.toast("已复制图片，聊天框可能不支持粘贴");
       return true;
     } catch (RuntimeException e) {
       ui.toast("未能复制，请长按图片选择分享");

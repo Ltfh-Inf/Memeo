@@ -36,6 +36,8 @@ final class SearchPanel extends LinearLayout {
   private final Runnable changed = this::schedule;
   private final Runnable reload = this::refresh;
   private boolean failed;
+  private boolean qqShare;
+  private TextView copyMode, qqMode;
 
   SearchPanel(Context c, boolean compact, boolean direct, Pick select, Pick hold, Runnable close) {
     super(c);
@@ -102,7 +104,19 @@ final class SearchPanel extends LinearLayout {
     ui.block(this, strip, ui.dp(51));
     strip.setVisibility(GONE);
     count = ui.text("读取相册中…", 13, MUTED, false);
-    ui.block(this, count, ui.dp(33));
+    if (compact && !direct) {
+      LinearLayout row = ui.box(false);
+      ui.fill(row, count, ui.dp(45));
+      copyMode = ui.chip("复制", true, v -> setQqShare(false));
+      qqMode = ui.chip("QQ 分享", false, v -> setQqShare(true));
+      copyMode.setContentDescription("点图复制图片");
+      qqMode.setContentDescription("点图打开 QQ 分享，需选联系人");
+      row.addView(copyMode, WRAP_CONTENT, ui.dp(34));
+      ui.gap(row, 5);
+      row.addView(qqMode, WRAP_CONTENT, ui.dp(34));
+      addView(row);
+      setQqShare(false);
+    } else ui.block(this, count, ui.dp(33));
     FrameLayout body = new FrameLayout(c);
     grid = new GridView(c);
     grid.setNumColumns(
@@ -111,7 +125,17 @@ final class SearchPanel extends LinearLayout {
     grid.setVerticalSpacing(ui.dp(7));
     grid.setVerticalScrollBarEnabled(false);
     grid.setAdapter(adapter);
-    grid.setOnItemClickListener((p, v, i, id) -> runAction(adapter.getItem(i), select));
+    grid.setOnItemClickListener(
+        (p, v, i, id) -> {
+          // Only an explicit selection in this panel can open the QQ contact picker.
+          Pick pick =
+              qqShare
+                  ? s -> {
+                    if (Delivery.share(ui, s, Delivery.QQ)) close.run();
+                  }
+                  : select;
+          runAction(adapter.getItem(i), pick);
+        });
     grid.setOnItemLongClickListener(
         (p, v, i, id) -> {
           runAction(adapter.getItem(i), hold);
@@ -131,6 +155,17 @@ final class SearchPanel extends LinearLayout {
           filter(true);
           tint();
         });
+  }
+
+  private void setQqShare(boolean enabled) {
+    qqShare = enabled;
+    for (TextView mode : new TextView[] {copyMode, qqMode}) {
+      boolean active = enabled == (mode == qqMode);
+      mode.setSelected(active);
+      mode.setTextColor(active ? WHITE : VIOLET);
+      mode.setBackground(ui.round(active ? VIOLET : TINT, 15));
+    }
+    filter(false);
   }
 
   void type() {
@@ -259,12 +294,16 @@ final class SearchPanel extends LinearLayout {
     if (!loaded) return;
     results = Tags.filter(all, query.getText().toString());
     String prefix = query.length() > 0 ? "匹配 " : "全部 ";
+    StickerKeyboard keyboard = direct ? StickerKeyboard.active() : null;
     boolean accepts =
-        direct
-            && StickerKeyboard.active() != null
-            && Delivery.acceptsImages(StickerKeyboard.active().getCurrentInputEditorInfo());
-    String suffix =
-        compact ? (accepts ? "  ·  点图尝试插入，长按分享" : "  ·  点图复制，长按分享") : "  ·  点图编辑标签，长按分享";
+        keyboard != null && Delivery.acceptsImages(keyboard.getCurrentInputEditorInfo());
+    String suffix = "  ·  点图编辑标签，长按分享";
+    if (compact && !direct) suffix = qqShare ? "  ·  需选联系人" : "  ·  长按预览";
+    if (direct) {
+      if (accepts) suffix = "  ·  点图尝试插入，长按分享";
+      else if (keyboard != null && keyboard.inQQ()) suffix = "  ·  QQ 未声明接收图片，点图预览";
+      else suffix = "  ·  点图复制，长按分享";
+    }
     count.setText(
         failed ? "相册不可用" : prefix + results.size() + " 张" + (all.isEmpty() ? "" : suffix));
     empty.setText(

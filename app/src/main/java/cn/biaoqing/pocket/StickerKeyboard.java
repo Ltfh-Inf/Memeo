@@ -35,11 +35,45 @@ public final class StickerKeyboard extends InputMethodService {
         && getCurrentInputConnection() != null;
   }
 
-  boolean insert(Sticker s, int expected) {
-    if (expected != generation || !chatReady()) return false;
-    boolean accepted = Delivery.attach(getCurrentInputEditorInfo(), getCurrentInputConnection(), s);
-    if (accepted) requestHideSelf(0);
-    return accepted;
+  boolean inQQ() {
+    return chatReady() && Delivery.QQ.equals(getCurrentInputEditorInfo().packageName);
+  }
+
+  enum Outcome {
+    INSERTED,
+    SHOW_OPTIONS,
+    COPY,
+    STALE
+  }
+
+  static Outcome handoff(EditorInfo editor, InputConnection connection, Sticker s) {
+    if (editor == null || connection == null || !Delivery.chat(editor.packageName))
+      return Outcome.STALE;
+    if (Delivery.attach(editor, connection, s)) return Outcome.INSERTED;
+    return Delivery.QQ.equals(editor.packageName) ? Outcome.SHOW_OPTIONS : Outcome.COPY;
+  }
+
+  Outcome insert(Sticker s, int expected) {
+    if (expected != generation || !chatReady()) return Outcome.STALE;
+    Outcome result = handoff(getCurrentInputEditorInfo(), getCurrentInputConnection(), s);
+    if (result == Outcome.INSERTED) requestHideSelf(0);
+    return result;
+  }
+
+  private void pick(Sticker s, int session) {
+    switch (insert(s, session)) {
+      case SHOW_OPTIONS:
+        preview(s, true);
+        break;
+      case COPY:
+        if (Delivery.copy(ui, s)) requestHideSelf(0);
+        break;
+      case STALE:
+        ui.toast("输入框已切换，请重新选图");
+        break;
+      case INSERTED:
+        break;
+    }
   }
 
   @Override
@@ -127,7 +161,7 @@ public final class StickerKeyboard extends InputMethodService {
                             showGrid();
                             return;
                           }
-                          if (!insert(s, session) && Delivery.copy(ui, s)) requestHideSelf(0);
+                          pick(s, session);
                           v.setEnabled(true);
                         });
                   });
@@ -146,16 +180,7 @@ public final class StickerKeyboard extends InputMethodService {
     if (chatReady()) {
       SearchPanel panel =
           new SearchPanel(
-              this,
-              true,
-              true,
-              s -> {
-                if (!insert(s, session)) {
-                  if (Delivery.copy(ui, s)) requestHideSelf(0);
-                }
-              },
-              this::preview,
-              () -> requestHideSelf(0));
+              this, true, true, s -> pick(s, session), this::preview, () -> requestHideSelf(0));
       ui.block(
           content,
           panel,
@@ -170,9 +195,13 @@ public final class StickerKeyboard extends InputMethodService {
   }
 
   private void preview(Sticker sticker) {
+    preview(sticker, false);
+  }
+
+  private void preview(Sticker sticker, boolean refused) {
     frame.removeAllViews();
     frame.addView(
-        Actions.preview(ui, sticker, this::showGrid, () -> requestHideSelf(0)),
+        Actions.preview(ui, sticker, this::showGrid, () -> requestHideSelf(0), refused),
         new FrameLayout.LayoutParams(MATCH_PARENT, ui.dp(318)));
   }
 }

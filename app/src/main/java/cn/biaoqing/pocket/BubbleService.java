@@ -203,9 +203,21 @@ public final class BubbleService extends Service {
             true,
             direct,
             s -> {
-              if (direct && keyboard.insert(s, session)) {
-                collapse();
-                return;
+              if (direct) {
+                switch (keyboard.insert(s, session)) {
+                  case INSERTED:
+                    collapse();
+                    return;
+                  case STALE:
+                    ui.toast("输入框已切换，请重新选图");
+                    collapse();
+                    return;
+                  case SHOW_OPTIONS:
+                    preview(s, true);
+                    return;
+                  case COPY:
+                    break;
+                }
               }
               if (Delivery.copy(ui, s)) collapse();
             },
@@ -251,7 +263,11 @@ public final class BubbleService extends Service {
   }
 
   private void preview(Sticker s) {
-    if (shield == null) return;
+    preview(s, false);
+  }
+
+  private void preview(Sticker s, boolean refused) {
+    if (shield == null || shield.getChildCount() != 1) return;
     getSystemService(InputMethodManager.class).hideSoftInputFromWindow(shield.getWindowToken(), 0);
     panel.setVisibility(View.GONE);
     LinearLayout details =
@@ -264,12 +280,27 @@ public final class BubbleService extends Service {
                 panel.setVisibility(View.VISIBLE);
               }
             },
-            this::collapse);
+            this::collapse,
+            refused);
     details.setClickable(true);
     shield.addView(details, panelBounds(false));
   }
 
+  private PictureDrag dragSession;
+
+  boolean drag(ImageView image, Sticker item) {
+    if (shield != null) {
+      if (dragSession == null) dragSession = new PictureDrag(ui, shield, wm, this::collapse);
+      dragSession.start(image, item);
+    }
+    return true;
+  }
+
   private void collapse() {
+    if (dragSession != null) {
+      dragSession.cancel();
+      dragSession = null;
+    }
     if (shield != null && shield.isAttachedToWindow()) {
       getSystemService(InputMethodManager.class)
           .hideSoftInputFromWindow(shield.getWindowToken(), 0);
