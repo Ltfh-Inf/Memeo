@@ -88,14 +88,15 @@ public final class BubbleService extends Service {
             PendingIntent.FLAG_IMMUTABLE);
     Notification notification =
         new Notification.Builder(this, CHANNEL)
-            .setSmallIcon(R.drawable.search)
+            .setSmallIcon(R.drawable.ic_meme_silhouette)
             .setContentTitle("表情口袋 · 悬浮球已开启")
             .setContentText("轻触悬浮球搜标签或描述，拖动松手后自动靠边")
             .setContentIntent(home)
             .setOngoing(true)
             .addAction(
                 new Notification.Action.Builder(
-                        android.graphics.drawable.Icon.createWithResource(this, R.drawable.search),
+                        android.graphics.drawable.Icon.createWithResource(
+                            this, R.drawable.cancel_drop),
                         "关闭悬浮球",
                         stop)
                     .build())
@@ -164,7 +165,7 @@ public final class BubbleService extends Service {
   }
 
   private void addIcon() {
-    bubble = ui.logo(R.drawable.logo);
+    bubble = ui.logo(R.drawable.ic_meme_cat);
     bubble.setContentDescription("搜索表情");
     bubble.setPadding(ui.dp(3), ui.dp(3), ui.dp(3), ui.dp(3));
     icon =

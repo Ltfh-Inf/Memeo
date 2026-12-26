@@ -86,7 +86,7 @@ final class SearchPanel extends LinearLayout {
     LinearLayout bar = ui.box(false);
     bar.setPadding(ui.dp(11), 0, 0, 0);
     bar.setBackground(ui.round(compact ? SOFT : WHITE, 17));
-    bar.addView(ui.logo(R.drawable.search), ui.dp(21), ui.dp(21));
+    bar.addView(ui.logo(R.drawable.ic_meme_search), ui.dp(21), ui.dp(21));
     query = ui.input("搜索标签或描述");
     query.setImeOptions(EditorInfo.IME_ACTION_SEARCH | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
     query.setOnEditorActionListener(

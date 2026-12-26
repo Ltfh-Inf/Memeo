@@ -26,7 +26,7 @@ public final class MainActivity extends Screen {
     super.onCreate(saved);
     askingOverlay = saved != null && saved.getBoolean("asking");
     LinearLayout root = ui.box(true), header = ui.box(false);
-    header.addView(ui.logo(R.drawable.logo), ui.dp(39), ui.dp(39));
+    header.addView(ui.logo(R.drawable.ic_meme_header), ui.dp(39), ui.dp(39));
     ui.gap(header, 8);
     TextView name = ui.text("表情口袋", 22, INK, true);
     name.setSingleLine();
