@@ -75,11 +75,8 @@ final class PictureDrag {
 
   void start(ImageView image, Sticker sticker) {
     if (phase != Phase.NEW || !window.isAttachedToWindow()) return;
+    // Keep the picker's fixed size and hidden keyboard policy when restoring focus.
     prior.copyFrom((WindowManager.LayoutParams) window.getLayoutParams());
-    // Restoring focus after a rejected drop must not reopen the IME over QQ.
-    prior.softInputMode =
-        WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
-            | WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN;
     source = image;
     item = sticker;
     phase = Phase.PREPARING;

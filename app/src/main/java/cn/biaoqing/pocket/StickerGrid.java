@@ -12,14 +12,13 @@ import java.util.*;
 
 /** Recycle thumbnails in both the editor and the floating picker. */
 final class StickerGrid extends GridView {
-  static final int COLUMNS = 3, MAX_ROWS = 4, FAVORITES = 6;
+  private static final int COLUMNS = 3, ROWS = 4;
   static final int PAGER_HEIGHT = 48;
-  private static final int PAGE_SIZE = COLUMNS * MAX_ROWS;
+  static final int PAGE_SIZE = COLUMNS * ROWS;
   private static final int GAP = 7;
-  static final int MIN_CELL = 40;
   final LinearLayout pager;
   private final TextView previous, next, number;
-  private int start, capacity = PAGE_SIZE;
+  private int start;
   private final Ui ui;
   private final BubbleService host;
   private final Adapter adapter = new Adapter();
@@ -47,14 +46,14 @@ final class StickerGrid extends GridView {
     setOverScrollMode(OVER_SCROLL_NEVER);
     setSelector(new ColorDrawable(Color.TRANSPARENT));
     pager = ui.box(false);
-    previous = ui.chip("上一页", false, v -> showPage(start - capacity));
-    next = ui.chip("下一页", false, v -> showPage(start + capacity));
+    previous = ui.chip("上一页", false, v -> showPage(start - PAGE_SIZE));
+    next = ui.chip("下一页", false, v -> showPage(start + PAGE_SIZE));
     number = ui.text("", 13, MUTED, false);
     number.setGravity(Gravity.CENTER);
     pager.addView(previous, WRAP_CONTENT, ui.dp(38));
     ui.fill(pager, number, MATCH_PARENT);
     pager.addView(next, WRAP_CONTENT, ui.dp(38));
-    pager.setVisibility(GONE);
+    pager.setVisibility(INVISIBLE);
   }
 
   void setItems(List<Sticker> list, boolean reset) {
@@ -67,10 +66,11 @@ final class StickerGrid extends GridView {
   }
 
   private void showPage(int first) {
-    int last = Math.max(0, results.size() - 1) / capacity;
-    int page = Math.max(0, Math.min(last, first / capacity));
-    start = page * capacity;
-    pager.setVisibility(last > 0 ? VISIBLE : GONE);
+    int last = Math.max(0, results.size() - 1) / PAGE_SIZE;
+    int page = Math.max(0, Math.min(last, first / PAGE_SIZE));
+    start = page * PAGE_SIZE;
+    // Reserve the footer even on a single page so typing never changes cell size.
+    pager.setVisibility(last > 0 ? VISIBLE : INVISIBLE);
     previous.setEnabled(page > 0);
     next.setEnabled(page < last);
     previous.setAlpha(previous.isEnabled() ? 1f : .38f);
@@ -84,43 +84,23 @@ final class StickerGrid extends GridView {
     stale = value;
   }
 
-  private int preferredRows() {
-    return Math.min(MAX_ROWS, Math.max(1, (results.size() + COLUMNS - 1) / COLUMNS));
-  }
-
-  int preferredHeight(int side) {
-    int rows = preferredRows();
-    return ui.dp(rows * side + (rows - 1) * GAP + (results.size() > PAGE_SIZE ? PAGER_HEIGHT : 0));
-  }
-
-  // In very short windows reserve room for the buttons and keep every result reachable.
-  void fitPages(int space) {
-    int gap = ui.dp(GAP);
-    int stride = ui.dp(MIN_CELL) + gap;
-    int rows = MAX_ROWS;
-    if (space < preferredHeight(MIN_CELL)) {
-      rows = Math.max(1, Math.min(MAX_ROWS, (space - ui.dp(PAGER_HEIGHT) + gap) / stride));
-    }
-    if (capacity != rows * COLUMNS) {
-      capacity = rows * COLUMNS;
-      showPage(start);
-    }
+  int preferredHeight(int width) {
+    int side = (width - (COLUMNS - 1) * getHorizontalSpacing()) / COLUMNS;
+    return ROWS * side + (ROWS - 1) * getVerticalSpacing() + ui.dp(PAGER_HEIGHT);
   }
 
   @Override
   protected void onMeasure(int width, int height) {
     if (host != null && MeasureSpec.getMode(height) == MeasureSpec.EXACTLY) {
-      // Keep the buttons in place even on a partial last page.
-      int rows = Math.min(preferredRows(), capacity / COLUMNS);
-      int gaps = (rows - 1) * getVerticalSpacing();
+      int gaps = (ROWS - 1) * getVerticalSpacing();
       int available = MeasureSpec.getSize(height);
-      int cell = Math.max(1, (available - gaps) / rows);
+      int cell = Math.max(1, (available - gaps) / ROWS);
       if (rowHeight != cell) {
         rowHeight = cell;
         for (int i = 0; i < getChildCount(); ++i) getChildAt(i).forceLayout();
       }
       height =
-          MeasureSpec.makeMeasureSpec(Math.min(available, cell * rows + gaps), MeasureSpec.EXACTLY);
+          MeasureSpec.makeMeasureSpec(Math.min(available, cell * ROWS + gaps), MeasureSpec.EXACTLY);
     }
     super.onMeasure(width, height);
   }
@@ -179,7 +159,7 @@ final class StickerGrid extends GridView {
 
   private final class Adapter extends BaseAdapter {
     public int getCount() {
-      return host == null ? results.size() : Math.min(capacity, results.size() - start);
+      return host == null ? results.size() : Math.min(PAGE_SIZE, results.size() - start);
     }
 
     public Sticker getItem(int n) {

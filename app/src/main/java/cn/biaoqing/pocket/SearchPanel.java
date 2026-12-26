@@ -3,18 +3,16 @@ package cn.biaoqing.pocket;
 import static android.view.ViewGroup.LayoutParams.*;
 import static cn.biaoqing.pocket.Ui.*;
 
-import android.animation.ValueAnimator;
 import android.content.*;
 import android.database.ContentObserver;
 import android.graphics.*;
 import android.os.*;
 import android.provider.MediaStore;
 import android.view.*;
-import android.view.animation.DecelerateInterpolator;
 import android.view.inputmethod.*;
 import android.widget.*;
-import androidx.core.view.OneShotPreDrawListener;
 import java.util.*;
+import java.util.stream.Collectors;
 
 final class SearchPanel extends LinearLayout {
   private final Ui ui;
@@ -25,7 +23,7 @@ final class SearchPanel extends LinearLayout {
   final LinearLayout chips;
   private final HorizontalScrollView strip;
 
-  private List<Sticker> all = Collections.emptyList(), results = Collections.emptyList();
+  private List<Sticker> all = Collections.emptyList(), recent = Collections.emptyList();
   private final Set<String> selected = new LinkedHashSet<>();
   private final boolean compact;
   private boolean loaded, observing;
@@ -35,8 +33,6 @@ final class SearchPanel extends LinearLayout {
   private final Runnable reload = this::refresh;
   private boolean failed;
   private final Runnable clearHint = () -> tapHint(null);
-  private boolean centered;
-  private ValueAnimator reveal;
 
   void tapHint(String hint) {
     removeCallbacks(clearHint);
@@ -45,19 +41,12 @@ final class SearchPanel extends LinearLayout {
     if (hint != null) postDelayed(clearHint, 3200L);
   }
 
-  boolean centered() {
-    return centered;
-  }
-
-  boolean canSend() {
-    return reveal == null || reveal.getAnimatedFraction() >= 1f;
-  }
-
-  int preferredHeight() {
-    if (results.isEmpty()) return ui.dp(245);
-    int columnsWidth = Math.min(440, getResources().getConfiguration().screenWidthDp - 24);
-    int side = Math.min(126, Math.max(85, (columnsWidth - 38) / 3));
-    return ui.dp(119) + grid.preferredHeight(side);
+  int preferredHeight(int width) {
+    return getPaddingTop()
+        + ui.dp(49)
+        + ui.dp(51)
+        + getPaddingBottom()
+        + grid.preferredHeight(width - getPaddingLeft() - getPaddingRight());
   }
 
   void dismissTyping() {
@@ -78,7 +67,6 @@ final class SearchPanel extends LinearLayout {
     ui = new Ui(c);
     pocket = Pocket.get(c);
     compact = c instanceof BubbleService;
-    centered = compact;
     if (compact) setFocusableInTouchMode(true);
     setOrientation(VERTICAL);
     observer =
@@ -101,8 +89,10 @@ final class SearchPanel extends LinearLayout {
     query.setImeOptions(EditorInfo.IME_ACTION_SEARCH | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
     query.setOnEditorActionListener(
         (v, code, e) -> {
-          c.getSystemService(InputMethodManager.class)
-              .hideSoftInputFromWindow(v.getWindowToken(), 0);
+          if (compact) dismissTyping();
+          else
+            c.getSystemService(InputMethodManager.class)
+                .hideSoftInputFromWindow(v.getWindowToken(), 0);
           return true;
         });
     ui.fill(bar, query, ui.dp(49));
@@ -165,14 +155,12 @@ final class SearchPanel extends LinearLayout {
         query,
         () -> {
           clear.setVisibility(query.length() > 0 ? VISIBLE : GONE);
-          if (centered && !Tags.split(query.getText().toString()).isEmpty()) raisePanel();
           filter(true);
           tint();
         });
   }
 
   private void beginTyping() {
-    raisePanel();
     query.setFocusableInTouchMode(true);
     query.requestFocus();
     query.post(
@@ -182,35 +170,6 @@ final class SearchPanel extends LinearLayout {
                 .getSystemService(InputMethodManager.class)
                 .showSoftInput(query, InputMethodManager.SHOW_IMPLICIT);
         });
-  }
-
-  private void raisePanel() {
-    if (!centered) return;
-    centered = false;
-    int startTop = getTop();
-    reveal = ValueAnimator.ofFloat(0f, 1f);
-    reveal.setDuration(210);
-    reveal.setInterpolator(new DecelerateInterpolator());
-    reveal.addUpdateListener(
-        a -> setTranslationY((startTop - getTop()) * (1f - a.getAnimatedFraction())));
-    OneShotPreDrawListener.add(this, reveal::start);
-    requestLayout();
-  }
-
-  @Override
-  protected void onMeasure(int width, int height) {
-    if (compact) {
-      // Collapse the tag strip on very short layouts. Inline errors replace the strip.
-      View row = (View) strip.getParent();
-      int available = MeasureSpec.getSize(height);
-      boolean small =
-          available < Math.max(ui.dp(200), ui.dp(119) + grid.preferredHeight(StickerGrid.MIN_CELL));
-      int stripHeight = !small ? 51 : count.getVisibility() == VISIBLE ? 29 : 0;
-      row.getLayoutParams().height = ui.dp(stripHeight);
-      row.setVisibility(stripHeight > 0 ? VISIBLE : GONE);
-      grid.fitPages(available - ui.dp(68 + stripHeight));
-    }
-    super.onMeasure(width, height);
   }
 
   private void edit(Sticker s) {
@@ -254,7 +213,6 @@ final class SearchPanel extends LinearLayout {
 
   @Override
   protected void onDetachedFromWindow() {
-    if (reveal != null) reveal.cancel();
     removeCallbacks(clearHint);
     ++version;
     removeCallbacks(reload);
@@ -271,11 +229,21 @@ final class SearchPanel extends LinearLayout {
           try {
             List<Sticker> list = compact ? pocket.catalog.byUsage() : pocket.catalog.list();
             List<String> common = Tags.common(list, compact);
+            // Stable sorting keeps never-used entries in descending album ID order.
+            // Keep the original usage order for matching search results.
+            List<Sticker> latest =
+                compact
+                    ? list.stream()
+                        .sorted(Comparator.comparingLong((Sticker s) -> s.lastUsed).reversed())
+                        .limit(StickerGrid.PAGE_SIZE)
+                        .collect(Collectors.toList())
+                    : Collections.emptyList();
             pocket.main.post(
                 () -> {
                   if (request != version) return;
                   grid.setStale(false);
                   all = list;
+                  recent = latest;
                   loaded = true;
                   failed = false;
                   buildTags(common);
@@ -286,7 +254,7 @@ final class SearchPanel extends LinearLayout {
                 () -> {
                   if (request != version) return;
                   failed = true;
-                  all = Collections.emptyList();
+                  all = recent = Collections.emptyList();
                   loaded = true;
                   buildTags(Collections.emptyList());
                   filter(false);
@@ -329,10 +297,8 @@ final class SearchPanel extends LinearLayout {
   private void filter(boolean top) {
     if (!loaded) return;
     String words = query.getText().toString();
-    results =
-        compact && Tags.split(words).isEmpty()
-            ? all.subList(0, Math.min(all.size(), StickerGrid.FAVORITES))
-            : Tags.filter(all, words);
+    List<Sticker> results =
+        compact && Tags.split(words).isEmpty() ? recent : Tags.filter(all, words);
     String prefix = query.length() > 0 ? "匹配 " : "全部 ";
     if (!compact)
       count.setText(
@@ -345,6 +311,5 @@ final class SearchPanel extends LinearLayout {
                 ? "还没有表情\n在 QQ 或微信打开一张图\n选择「其他应用打开」→「保存到表情口袋」"
                 : "没有匹配的表情\n试试更短的标签，或少输一个词");
     grid.setItems(results, top);
-    if (compact) requestLayout();
   }
 }

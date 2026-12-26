@@ -24,6 +24,7 @@ public final class BubbleService extends Service {
   private FrameLayout shield;
   private SearchPanel panel;
   private int topInset, bottomInset;
+  private boolean imeVisible;
 
   private TapArea chatBounds(int screenHeight, int visibleBottom) {
     return new TapArea(
@@ -178,10 +179,9 @@ public final class BubbleService extends Service {
     if (shield != null || getSystemService(KeyguardManager.class).isKeyguardLocked()) return;
     topInset = 0;
     bottomInset = 0;
+    imeVisible = false;
     shield =
         new FrameLayout(this) {
-          private final int[] origin = new int[2];
-
           @Override
           public boolean dispatchTouchEvent(MotionEvent e) {
             if (dragSession != null && dragSession.active()) {
@@ -192,34 +192,12 @@ public final class BubbleService extends Service {
           }
 
           @Override
-          protected void onMeasure(int w, int h) {
-            if (panel != null && panel.getParent() == this) {
-              getLocationOnScreen(origin);
-              int available = MeasureSpec.getSize(h) - getPaddingBottom();
-              FrameLayout.LayoutParams layout = (FrameLayout.LayoutParams) panel.getLayoutParams();
-              if (panel.centered()) {
-                layout.gravity = Gravity.CENTER;
-                layout.height =
-                    Math.min(panel.preferredHeight(), Math.max(ui.dp(155), available - ui.dp(24)));
-                layout.topMargin = 0;
-              } else {
-                TapArea area = chatBounds(size().y, available + origin[1]);
-                layout.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
-                // Even with the tag strip hidden, the header offsets the first row by 59 dp.
-                layout.topMargin = Math.max(ui.dp(10), area.top - origin[1] - ui.dp(58));
-                int limit = Math.min(available - ui.dp(12), area.bottom - origin[1] + ui.dp(8));
-                layout.height =
-                    Math.min(
-                        panel.preferredHeight(), Math.max(ui.dp(155), limit - layout.topMargin));
-              }
-            }
-            super.onMeasure(w, h);
-          }
-
-          @Override
           public boolean dispatchKeyEvent(KeyEvent e) {
             if (e.getKeyCode() == KeyEvent.KEYCODE_BACK) {
-              if (e.getAction() == KeyEvent.ACTION_UP) collapse();
+              if (e.getAction() == KeyEvent.ACTION_UP && !e.isCanceled()) {
+                if (panel != null && (imeVisible || panel.query.hasFocus())) panel.dismissTyping();
+                else collapse();
+              }
               return true;
             }
             return super.dispatchKeyEvent(e);
@@ -229,29 +207,35 @@ public final class BubbleService extends Service {
     shield.setBackgroundColor(0x360d0a19);
     shield.setOnClickListener(v -> collapse());
     panel = new SearchPanel(this, this::collapse);
-    shield.addView(
-        panel,
-        new FrameLayout.LayoutParams(
-            Math.min(size().x - ui.dp(24), ui.dp(440)), WRAP_CONTENT, Gravity.CENTER));
+    // Size the picker once per opening. IME insets only limit where a drop is safe.
+    Point screen = size();
+    int width = Math.min(screen.x - ui.dp(24), ui.dp(440));
+    int height = Math.min(panel.preferredHeight(width), Math.max(ui.dp(268), screen.y - ui.dp(96)));
+    shield.addView(panel, new FrameLayout.LayoutParams(width, height, Gravity.CENTER));
     WindowManager.LayoutParams w =
         new WindowManager.LayoutParams(
             MATCH_PARENT, MATCH_PARENT, TYPE_APPLICATION_OVERLAY, 0, PixelFormat.TRANSLUCENT);
     w.gravity = Gravity.TOP | Gravity.START;
-    w.softInputMode = SOFT_INPUT_ADJUST_RESIZE | SOFT_INPUT_STATE_ALWAYS_HIDDEN;
+    w.softInputMode = SOFT_INPUT_ADJUST_NOTHING | SOFT_INPUT_STATE_ALWAYS_HIDDEN;
     shield.setOnApplyWindowInsetsListener(
         (v, insets) -> {
-          int oldTop = topInset, oldBottom = bottomInset;
-          int bottom = insets.getSystemWindowInsetBottom();
-          topInset = insets.getSystemWindowInsetTop();
-          bottomInset = bottom;
+          if (v != shield) return insets;
+          boolean wasVisible = imeVisible;
           if (Build.VERSION.SDK_INT >= 30) {
-            int inset = insets.getInsets(WindowInsets.Type.ime()).bottom;
-            bottomInset = Math.max(inset, insets.getInsets(WindowInsets.Type.systemBars()).bottom);
-            int already = Math.max(0, size().y - v.getHeight() - insets.getSystemWindowInsetTop());
-            bottom = Math.max(0, Math.max(inset, bottom) - already);
+            Insets bars = insets.getInsets(WindowInsets.Type.systemBars());
+            int ime = insets.getInsets(WindowInsets.Type.ime()).bottom;
+            topInset = bars.top;
+            bottomInset = Math.max(ime, bars.bottom);
+            imeVisible = insets.isVisible(WindowInsets.Type.ime());
+          } else {
+            topInset = insets.getSystemWindowInsetTop();
+            bottomInset = insets.getSystemWindowInsetBottom();
+            imeVisible = bottomInset > insets.getStableInsetBottom();
           }
-          v.setPadding(0, 0, 0, bottom);
-          if (panel != null && (oldTop != topInset || oldBottom != bottomInset)) v.requestLayout();
+          if (wasVisible && !imeVisible && panel != null && panel.query.hasFocus()) {
+            panel.query.clearFocus();
+            panel.requestFocus();
+          }
           return insets;
         });
     try {
@@ -268,7 +252,6 @@ public final class BubbleService extends Service {
   void tap(ImageView source, Sticker s, float y) {
     if (shield == null
         || panel == null
-        || !panel.canSend()
         || !panel.isShown()
         || !source.isAttachedToWindow()
         || !source.hasWindowFocus()
@@ -278,7 +261,7 @@ public final class BubbleService extends Service {
     int height = size().y;
     int[] origin = new int[2];
     shield.getLocationOnScreen(origin);
-    int limit = origin[1] + shield.getHeight() - shield.getPaddingBottom();
+    int limit = origin[1] + shield.getHeight();
     if (!visible.isEmpty()) limit = Math.min(limit, visible.bottom);
     TapArea area = chatBounds(height, limit);
     if (!area.contains(y)) {
