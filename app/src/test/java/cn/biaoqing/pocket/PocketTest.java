@@ -1487,6 +1487,132 @@ public class PocketTest {
     helper.destroy();
   }
 
+  private Intent takeBubbleStart() {
+    var shadow = Shadows.shadowOf((Application) app);
+    Intent intent = shadow.getNextStartedService();
+    assertNotNull(intent);
+    assertEquals(new ComponentName(app, BubbleService.class), intent.getComponent());
+    assertNull(intent.getAction());
+    assertNull(shadow.getNextStartedService());
+    return intent;
+  }
+
+  @Test
+  public void openingHomeAndReopeningAfterStopStartsOnlyWithPermission() {
+    ShadowSettings.setCanDrawOverlays(true);
+    var shadow = Shadows.shadowOf((Application) app);
+    try (var home = Robolectric.buildActivity(MainActivity.class).setup().visible()) {
+      takeBubbleStart();
+      assertNull(Shadows.shadowOf(home.get()).getLastRequestedPermission());
+      assertNull(shadow.getNextStartedActivity());
+      home.pause().resume();
+      assertNull(shadow.getNextStartedService());
+      // On these SDKs restart() calls performRestart with start=true.
+      home.pause().stop().restart().resume();
+      takeBubbleStart();
+      ShadowSettings.setCanDrawOverlays(false);
+      home.pause().stop().restart().resume();
+      assertNull(shadow.getNextStartedService());
+    }
+  }
+
+  @Test
+  public void grantingOverlayFromHomeStartsOnceAndDenialStaysQuiet() {
+    ShadowSettings.setCanDrawOverlays(false);
+    var shadow = Shadows.shadowOf((Application) app);
+    try (var home = Robolectric.buildActivity(MainActivity.class).setup().visible()) {
+      assertNull(shadow.getNextStartedActivity());
+      assertNull(shadow.getNextStartedService());
+      View toggle = ReflectionHelpers.getField(home.get(), "toggle");
+      toggle.performClick();
+      AlertDialog dialog = org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog();
+      dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+      Shadows.shadowOf(Looper.getMainLooper()).idle();
+      assertEquals(
+          android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+          shadow.getNextStartedActivity().getAction());
+      home.pause().stop();
+      ShadowSettings.setCanDrawOverlays(true);
+      home.restart().resume();
+      takeBubbleStart();
+    }
+  }
+
+  @Test
+  public void bootReceiverIsRegisteredAndDoesNotOpenUiOrNeedPriorUse() throws Exception {
+    Intent boot = new Intent(Intent.ACTION_BOOT_COMPLETED).setPackage(app.getPackageName());
+    var receiver =
+        app.getPackageManager().getReceiverInfo(new ComponentName(app, BootReceiver.class), 0);
+    assertTrue(receiver.enabled);
+    assertFalse(receiver.exported);
+    assertTrue(
+        app.getPackageManager().queryBroadcastReceivers(boot, 0).stream()
+            .anyMatch(r -> BootReceiver.class.getName().equals(r.activityInfo.name)));
+    var shadow = Shadows.shadowOf((Application) app);
+    BootReceiver startup = new BootReceiver();
+    ShadowSettings.setCanDrawOverlays(false);
+    startup.onReceive(app, boot);
+    assertNull(shadow.getNextStartedService());
+    ShadowSettings.setCanDrawOverlays(true);
+    startup.onReceive(app, new Intent(Intent.ACTION_SCREEN_ON));
+    assertNull(shadow.getNextStartedService());
+    startup.onReceive(app, boot);
+    Intent request = takeBubbleStart();
+    var helper = Robolectric.buildService(BubbleService.class).create();
+    try {
+      BubbleService host = helper.get();
+      assertEquals(Service.START_STICKY, host.onStartCommand(request, 0, 1));
+      ImageView icon = ReflectionHelpers.getField(host, "bubble");
+      waitFor(icon::isShown);
+      assertNull(ReflectionHelpers.getField(host, "panel"));
+      startup.onReceive(app, boot);
+      assertNull(shadow.getNextStartedService());
+      assertNull(shadow.getNextStartedActivity());
+      assertEquals(
+          Service.START_NOT_STICKY, host.onStartCommand(new Intent(BubbleService.STOP), 0, 2));
+    } finally {
+      helper.destroy();
+    }
+    // Manually stopping before shutdown must not suppress the next boot.
+    startup.onReceive(app, boot);
+    takeBubbleStart();
+  }
+
+  @Test
+  public void restrictedBootDoesNotCrashAndHomeCanTryAgain() {
+    ShadowSettings.setCanDrawOverlays(true);
+    Context restricted =
+        new ContextWrapper(app) {
+          @Override
+          public ComponentName startForegroundService(Intent intent) {
+            throw new IllegalStateException("Background start denied");
+          }
+        };
+    new BootReceiver().onReceive(restricted, new Intent(Intent.ACTION_BOOT_COMPLETED));
+    assertNull(Shadows.shadowOf((Application) app).getNextStartedService());
+    assertNull(Shadows.shadowOf((Application) app).getNextStartedActivity());
+    try (var home = Robolectric.buildActivity(MainActivity.class).setup().visible()) {
+      takeBubbleStart();
+    }
+  }
+
+  @Test
+  public void homeDoesNotDuplicateAnExistingBubbleAndStopsItWhenPermissionIsLost()
+      throws Exception {
+    try (FloatingIcon icon = new FloatingIcon();
+        var home = Robolectric.buildActivity(MainActivity.class).setup().visible()) {
+      var shadow = Shadows.shadowOf((Application) app);
+      assertNull(shadow.getNextStartedService());
+      assertTrue(icon.view.isShown());
+      ShadowSettings.setCanDrawOverlays(false);
+      home.pause().resume();
+      assertEquals(
+          new ComponentName(app, BubbleService.class),
+          shadow.getNextStoppedService().getComponent());
+      assertNull(shadow.getNextStartedService());
+    }
+  }
+
   private final class FloatingIcon implements AutoCloseable {
     final org.robolectric.android.controller.ServiceController<BubbleService> helper;
     final BubbleService host;

@@ -73,6 +73,8 @@ public final class MainActivity extends Screen {
   protected void onStart() {
     super.onStart();
     pocket.changes.add(update);
+    // Returning from the permission screen is handled once in onResume.
+    if (!askingOverlay) BubbleService.startIfAllowed(this);
   }
 
   @Override
@@ -86,7 +88,7 @@ public final class MainActivity extends Screen {
     super.onResume();
     if (askingOverlay) {
       askingOverlay = false;
-      if (Settings.canDrawOverlays(this)) startBubble();
+      if (Settings.canDrawOverlays(this)) startFromButton();
       else ui.toast("请允许表情口袋显示在其他应用上层");
     }
     if (BubbleService.running && !Settings.canDrawOverlays(this))
@@ -109,12 +111,12 @@ public final class MainActivity extends Screen {
       return;
     }
     if (Settings.canDrawOverlays(this)) {
-      startBubble();
+      startFromButton();
       return;
     }
     new AlertDialog.Builder(this)
         .setTitle("允许显示悬浮球")
-        .setMessage("在系统设置里为「表情口袋」允许显示在其他应用上层。返回后将显示可拖动的搜图图标，随时可以在这里关闭。")
+        .setMessage("请允许「表情口袋」显示在其他应用上层。授权后，打开主页或手机重启解锁时会自动开启悬浮球。可在主页或通知栏临时关闭。")
         .setPositiveButton(
             "去设置",
             (d, i) -> {
@@ -133,10 +135,8 @@ public final class MainActivity extends Screen {
         .show();
   }
 
-  private void startBubble() {
-    try {
-      startForegroundService(new Intent(this, BubbleService.class));
-    } catch (RuntimeException e) {
+  private void startFromButton() {
+    if (!BubbleService.startIfAllowed(this)) {
       ui.toast("系统未允许启动悬浮球，请重试");
       return;
     }
@@ -229,6 +229,7 @@ public final class MainActivity extends Screen {
         .setTitle("表情口袋")
         .setMessage(
             "保存表情时，在图片的「其他应用打开」或系统分享里选择「保存到表情口袋」。标签和描述至少填一项。多个标签用空格分隔。点主页图片可编辑。重复保存会覆盖原有标签和描述。\n\n"
+                + "授予悬浮窗权限后，打开主页或手机重启解锁时会自动开启悬浮球。若手机有自启动管理，请允许「表情口袋」自启动。主页和通知栏可以临时关闭悬浮球。\n\n"
                 + "点悬浮球查看常用标签和最常用的 "
                 + StickerGrid.PAGE_SIZE
                 + " 张表情。搜索框留空，点「下一页」就能继续浏览全部表情。输入关键词可同时搜索标签和描述，多个词用空格分开。收起键盘可查看完整面板。长按表情可放大预览，保持按住并滑到其他表情可切换，松手关闭。要发送时，按下后直接轻滑，等面板让开再在聊天区松手。想取消就拖到底部，看到「松手取消发送」再松手。\n\n"

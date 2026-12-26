@@ -20,6 +20,7 @@ import androidx.core.content.ContextCompat;
 public final class BubbleService extends Service {
   static final String STOP = "cn.biaoqing.pocket.STOP";
   static boolean running;
+  private boolean foregroundReady;
   private WindowManager wm;
   private Ui ui;
   private ImageView bubble;
@@ -31,6 +32,17 @@ public final class BubbleService extends Service {
   private StickerPreview preview;
   private int topInset, bottomInset;
   private boolean imeVisible;
+
+  static boolean startIfAllowed(Context context) {
+    if (!Settings.canDrawOverlays(context)) return false;
+    if (running) return true;
+    try {
+      return context.startForegroundService(new Intent(context, BubbleService.class)) != null;
+    } catch (IllegalStateException | SecurityException denied) {
+      // Background launches can be restricted. The next foreground visit can try again.
+      return false;
+    }
+  }
 
   private TapArea chatBounds(int screenHeight, int visibleBottom) {
     return new TapArea(
@@ -88,19 +100,27 @@ public final class BubbleService extends Service {
                         stop)
                     .build())
             .build();
-    if (Build.VERSION.SDK_INT >= 34)
-      startForeground(9, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
-    else startForeground(9, notification);
+    try {
+      if (Build.VERSION.SDK_INT >= 34)
+        startForeground(9, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
+      else startForeground(9, notification);
+    } catch (IllegalStateException | SecurityException denied) {
+      stopSelf();
+      return;
+    }
     IntentFilter dismiss = new IntentFilter(Intent.ACTION_SCREEN_OFF);
     // Listen for system navigation (Home, Recents, etc.). Never request dismissal of other apps.
     dismiss.addAction(Intent.ACTION_CLOSE_SYSTEM_DIALOGS);
     ContextCompat.registerReceiver(
         this, dismissPicker, dismiss, ContextCompat.RECEIVER_NOT_EXPORTED);
+    foregroundReady = true;
   }
 
   @Override
   public int onStartCommand(Intent intent, int flags, int id) {
-    if ((intent != null && STOP.equals(intent.getAction())) || !Settings.canDrawOverlays(this)) {
+    if (!foregroundReady
+        || (intent != null && STOP.equals(intent.getAction()))
+        || !Settings.canDrawOverlays(this)) {
       stopSelf();
       return START_NOT_STICKY;
     }
@@ -480,7 +500,7 @@ public final class BubbleService extends Service {
   public void onDestroy() {
     running = false;
     snap.cancel();
-    unregisterReceiver(dismissPicker);
+    if (foregroundReady) unregisterReceiver(dismissPicker);
     collapse();
     if (bubble != null && bubble.isAttachedToWindow()) wm.removeViewImmediate(bubble);
     stopForeground(STOP_FOREGROUND_REMOVE);
