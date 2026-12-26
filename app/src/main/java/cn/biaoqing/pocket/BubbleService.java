@@ -89,7 +89,7 @@ public final class BubbleService extends Service {
     Notification notification =
         new Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_meme_silhouette)
-            .setContentTitle("表情口袋 · 悬浮球已开启")
+            .setContentTitle(getString(R.string.bubble_notification, getString(R.string.app_name)))
             .setContentText("轻触悬浮球搜标签或描述，拖动松手后自动靠边")
             .setContentIntent(home)
             .setOngoing(true)

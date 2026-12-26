@@ -50,7 +50,7 @@ final class CancelBar extends FrameLayout {
               | WindowInsets.Type.ime()
               | WindowInsets.Type.displayCutout());
     }
-    p.setTitle("表情口袋取消区");
+    p.setTitle(ui.c.getString(R.string.cancel_area, ui.c.getString(R.string.app_name)));
     return p;
   }
 

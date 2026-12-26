@@ -6,3 +6,14 @@ node_modules/
 *.jks
 *.keystore
 .signing/
+.DS_Store
+.idea/
+*.iml
+*.p12
+*.pfx
+*.apk
+*.aab
+.env
+.env.*
+keystore.properties
+signing.properties

@@ -1,3 +1,10 @@
 <resources>
+    <string name="app_name" translatable="false">Memeo</string>
+    <string name="save_to_app">保存到 Memeo</string>
+    <string name="bubble_notification">%1$s · 悬浮球已开启</string>
+    <string name="allow_overlay">请允许 %1$s 显示在其他应用上层</string>
+    <string name="overlay_explanation">请允许「%1$s」显示在其他应用上层。授权后，打开主页或手机重启解锁时会自动开启悬浮球。可在主页或通知栏临时关闭。</string>
+    <string name="empty_library">还没有表情\n在 QQ 或微信打开一张图\n选择「其他应用打开」→「%1$s」</string>
+    <string name="cancel_area">%1$s 取消区</string>
     <string name="page_number">%1$d / %2$d</string>
 </resources>

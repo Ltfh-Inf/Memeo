@@ -301,7 +301,7 @@ final class SearchPanel extends LinearLayout {
         failed
             ? "暂时读不到相册，请检查权限"
             : all.isEmpty()
-                ? "还没有表情\n在 QQ 或微信打开一张图\n选择「其他应用打开」→「保存到表情口袋」"
+                ? ui.c.getString(R.string.empty_library, ui.c.getString(R.string.save_to_app))
                 : "没有匹配的表情\n试试更短的关键词，或少输一个词");
     grid.setItems(results, top);
     if (compact) requestLayout();

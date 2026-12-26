@@ -1487,6 +1487,28 @@ public class PocketTest {
     helper.destroy();
   }
 
+  @Test
+  public void memeoLabelsMatchAcrossLauncherHomeShareAndNotification() throws Exception {
+    var pm = app.getPackageManager();
+    assertEquals("cn.biaoqing.pocket", app.getPackageName());
+    assertEquals("Memeo", app.getApplicationInfo().loadLabel(pm).toString());
+    assertEquals(
+        "保存到 Memeo",
+        pm.getActivityInfo(new ComponentName(app, SaveActivity.class), 0).loadLabel(pm).toString());
+    try (FloatingIcon icon = new FloatingIcon();
+        var home = Robolectric.buildActivity(MainActivity.class).setup().visible()) {
+      View root = home.get().findViewById(android.R.id.content);
+      assertTrue(find(root, TextView.class, "Memeo").isShown());
+      SearchPanel gallery = find(root, SearchPanel.class, null);
+      waitFor(() -> gallery.empty.getText().toString().contains("保存到 Memeo"));
+      Notification notification =
+          Shadows.shadowOf((Service) icon.host).getLastForegroundNotification();
+      assertEquals(
+          "Memeo · 悬浮球已开启",
+          notification.extras.getCharSequence(Notification.EXTRA_TITLE).toString());
+    }
+  }
+
   private Intent takeBubbleStart() {
     var shadow = Shadows.shadowOf((Application) app);
     Intent intent = shadow.getNextStartedService();

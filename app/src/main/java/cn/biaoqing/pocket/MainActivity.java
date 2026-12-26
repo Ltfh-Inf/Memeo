@@ -28,7 +28,7 @@ public final class MainActivity extends Screen {
     LinearLayout root = ui.box(true), header = ui.box(false);
     header.addView(ui.logo(R.drawable.ic_meme_header), ui.dp(39), ui.dp(39));
     ui.gap(header, 8);
-    TextView name = ui.text("表情口袋", 22, INK, true);
+    TextView name = ui.text(getString(R.string.app_name), 22, INK, true);
     name.setSingleLine();
     ui.fill(header, name, ui.dp(50));
     TextView more = ui.button("?", SOFT, INK, v -> instructions());
@@ -89,7 +89,7 @@ public final class MainActivity extends Screen {
     if (askingOverlay) {
       askingOverlay = false;
       if (Settings.canDrawOverlays(this)) startFromButton();
-      else ui.toast("请允许表情口袋显示在其他应用上层");
+      else ui.toast(getString(R.string.allow_overlay, getString(R.string.app_name)));
     }
     if (BubbleService.running && !Settings.canDrawOverlays(this))
       stopService(new Intent(this, BubbleService.class));
@@ -116,7 +116,7 @@ public final class MainActivity extends Screen {
     }
     new AlertDialog.Builder(this)
         .setTitle("允许显示悬浮球")
-        .setMessage("请允许「表情口袋」显示在其他应用上层。授权后，打开主页或手机重启解锁时会自动开启悬浮球。可在主页或通知栏临时关闭。")
+        .setMessage(getString(R.string.overlay_explanation, getString(R.string.app_name)))
         .setPositiveButton(
             "去设置",
             (d, i) -> {
@@ -226,10 +226,14 @@ public final class MainActivity extends Screen {
 
   private void instructions() {
     new AlertDialog.Builder(this)
-        .setTitle("表情口袋")
+        .setTitle(R.string.app_name)
         .setMessage(
-            "保存表情时，在图片的「其他应用打开」或系统分享里选择「保存到表情口袋」。标签和描述至少填一项。多个标签用空格分隔。点主页图片可编辑。重复保存会覆盖原有标签和描述。\n\n"
-                + "授予悬浮窗权限后，打开主页或手机重启解锁时会自动开启悬浮球。若手机有自启动管理，请允许「表情口袋」自启动。主页和通知栏可以临时关闭悬浮球。\n\n"
+            "保存表情时，在图片的「其他应用打开」或系统分享里选择「"
+                + getString(R.string.save_to_app)
+                + "」。标签和描述至少填一项。多个标签用空格分隔。点主页图片可编辑。重复保存会覆盖原有标签和描述。\n\n"
+                + "授予悬浮窗权限后，打开主页或手机重启解锁时会自动开启悬浮球。若手机有自启动管理，请允许「"
+                + getString(R.string.app_name)
+                + "」自启动。主页和通知栏可以临时关闭悬浮球。\n\n"
                 + "点悬浮球查看常用标签和最常用的 "
                 + StickerGrid.PAGE_SIZE
                 + " 张表情。搜索框留空，点「下一页」就能继续浏览全部表情。输入关键词可同时搜索标签和描述，多个词用空格分开。收起键盘可查看完整面板。长按表情可放大预览，保持按住并滑到其他表情可切换，松手关闭。要发送时，按下后直接轻滑，等面板让开再在聊天区松手。想取消就拖到底部，看到「松手取消发送」再松手。\n\n"

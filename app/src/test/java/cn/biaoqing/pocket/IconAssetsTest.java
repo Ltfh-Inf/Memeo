@@ -146,9 +146,9 @@ public class IconAssetsTest {
     Canvas c = new Canvas(b);
     int ink = 0xff272046, muted = 0xff635d7a, white = Color.WHITE;
     c.drawColor(0xfff6f5fb);
-    text(c, "星眸猫", 62, 89, 54, ink, false);
-    box(c, 256, 52, 3, 39, 1, 0xffdcd8ee);
-    text(c, "表情口袋  /  图标设计", 292, 84, 29, muted, false);
+    text(c, context.getString(R.string.app_name), 62, 89, 54, ink, false);
+    box(c, 284, 52, 3, 39, 1, 0xffdcd8ee);
+    text(c, "星眸猫  /  图标设计", 320, 84, 29, muted, false);
     int[] palette = {0xff2b104b, 0xff6242df, 0xffffde32, 0xffff6863};
     for (int i = 0; i < 4; i++) box(c, 1140 + i * 63, 46, 49, 49, 25, palette[i]);
     box(c, 60, 144, 604, 465, 46, 0xffe8e4fb);

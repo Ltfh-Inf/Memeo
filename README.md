@@ -1,4 +1,4 @@
-# 表情口袋
+# Memeo
 
 原生 Android 应用，使用 Java 17、Android SDK 35 和 Gradle 9.3.0。最低 Android API 26。应用不请求联网权限。
 
