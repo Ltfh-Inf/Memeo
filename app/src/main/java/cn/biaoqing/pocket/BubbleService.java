@@ -196,13 +196,21 @@ public final class BubbleService extends Service {
             if (panel != null && panel.getParent() == this) {
               getLocationOnScreen(origin);
               int available = MeasureSpec.getSize(h) - getPaddingBottom();
-              TapArea area = chatBounds(size().y, available + origin[1]);
               FrameLayout.LayoutParams layout = (FrameLayout.LayoutParams) panel.getLayoutParams();
-              // Even with the tag strip hidden, the header offsets the first row by 59 dp.
-              layout.topMargin = Math.max(ui.dp(10), area.top - origin[1] - ui.dp(58));
-              int limit = Math.min(available - ui.dp(12), area.bottom - origin[1] + ui.dp(8));
-              layout.height =
-                  Math.min(panel.preferredHeight(), Math.max(ui.dp(155), limit - layout.topMargin));
+              if (panel.searchOnly()) {
+                layout.gravity = Gravity.CENTER;
+                layout.height = WRAP_CONTENT;
+                layout.topMargin = 0;
+              } else {
+                TapArea area = chatBounds(size().y, available + origin[1]);
+                layout.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
+                // Even with the tag strip hidden, the header offsets the first row by 59 dp.
+                layout.topMargin = Math.max(ui.dp(10), area.top - origin[1] - ui.dp(58));
+                int limit = Math.min(available - ui.dp(12), area.bottom - origin[1] + ui.dp(8));
+                layout.height =
+                    Math.min(
+                        panel.preferredHeight(), Math.max(ui.dp(155), limit - layout.topMargin));
+              }
             }
             super.onMeasure(w, h);
           }
@@ -220,13 +228,10 @@ public final class BubbleService extends Service {
     shield.setBackgroundColor(0x360d0a19);
     shield.setOnClickListener(v -> collapse());
     panel = new SearchPanel(this, this::collapse);
-    panel.setClickable(true);
     shield.addView(
         panel,
         new FrameLayout.LayoutParams(
-            Math.min(size().x - ui.dp(24), ui.dp(440)),
-            panel.preferredHeight(),
-            Gravity.TOP | Gravity.CENTER_HORIZONTAL));
+            Math.min(size().x - ui.dp(24), ui.dp(440)), WRAP_CONTENT, Gravity.CENTER));
     WindowManager.LayoutParams w =
         new WindowManager.LayoutParams(
             MATCH_PARENT, MATCH_PARENT, TYPE_APPLICATION_OVERLAY, 0, PixelFormat.TRANSLUCENT);
@@ -262,6 +267,7 @@ public final class BubbleService extends Service {
   void tap(ImageView source, Sticker s, float y) {
     if (shield == null
         || panel == null
+        || !panel.canSend()
         || !panel.isShown()
         || !source.isAttachedToWindow()
         || !source.hasWindowFocus()

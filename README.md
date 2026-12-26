@@ -18,7 +18,7 @@
 
 - MainActivity 与 SaveActivity 负责悬浮球开关、接收外部图片、原图预览、手动标签和显式导入。
 - Catalog 维护 SQLite 与系统相册中已登记的图片标识，过滤已删除或移入回收站的图片。
-- SearchPanel 为主页和悬浮面板提供标签搜索。主页点图编辑，悬浮面板由 TapPage 分页展示。
+- SearchPanel 为主页和悬浮面板提供标签搜索。主页点图编辑。点悬浮球仅显示居中搜索框，点输入框后搜索框上移，展开标签、TapPage 分页和键盘。动画结束后才可按图发送。
 - BubbleService 和 PictureDrag 只走一条发送路径。用户按下后，悬浮窗先退出触摸区域，再以同一次真实触摸启动安卓系统拖放。图片只授予临时读取权限，失败不重发。
 - PocketArchive 校验并导入带有 pocket.json 索引的表情包。
 

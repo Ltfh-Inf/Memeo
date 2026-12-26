@@ -205,7 +205,8 @@ public class PocketTest {
   }
 
   // Robolectric does not focus service overlays on attach as the window manager normally does.
-  private void focusOverlay(View v) {
+  private void focusOverlay(View v) throws Exception {
+    waitFor(() -> v.isAttachedToWindow() && v.getWidth() > 0);
     Object root = org.robolectric.util.ReflectionHelpers.callInstanceMethod(v, "getViewRootImpl");
     org.robolectric.shadows.ShadowViewRootImpl shadow =
         org.robolectric.shadow.api.Shadow.extract(root);
@@ -214,7 +215,21 @@ public class PocketTest {
     assertTrue(v.hasWindowFocus());
   }
 
+  private void openResults(SearchPanel panel) throws Exception {
+    focusOverlay(panel);
+    assertTrue(panel.searchOnly());
+    assertFalse(panel.query.hasFocus());
+    touchAt(panel, panel.query, MotionEvent.ACTION_DOWN);
+    touchAt(panel, panel.query, MotionEvent.ACTION_UP);
+    waitFor(panel::canSend);
+    assertTrue(panel.query.hasFocus());
+  }
+
   private void touchDownAt(SearchPanel panel, View inside) {
+    touchAt(panel, inside, MotionEvent.ACTION_DOWN);
+  }
+
+  private void touchAt(SearchPanel panel, View inside, int action) {
     int[] target = new int[2], parent = new int[2];
     inside.getLocationOnScreen(target);
     panel.getLocationOnScreen(parent);
@@ -223,7 +238,7 @@ public class PocketTest {
         MotionEvent.obtain(
             now,
             now,
-            MotionEvent.ACTION_DOWN,
+            action,
             target[0] + inside.getWidth() / 2f,
             target[1] + inside.getHeight() / 2f,
             0);
@@ -258,9 +273,9 @@ public class PocketTest {
       host.expand();
       panel = org.robolectric.util.ReflectionHelpers.getField(host, "panel");
       window = (FrameLayout) panel.getRootView();
+      openResults(panel);
       TapPage page = find(panel, TapPage.class, null);
       waitFor(() -> page.isShown() && page.getHeight() > 0 && thumbnail(page));
-      focusOverlay(panel);
       photo = find(page, ImageView.class, null);
       oldFlags = layout().flags;
       drag =
@@ -400,8 +415,7 @@ public class PocketTest {
       assertFalse(find(t.panel, TextView.class, "上一页").isShown());
       assertFalse(find(t.panel, TextView.class, "下一页").isShown());
       assertFalse(t.panel.count.isShown());
-      assertFalse(t.panel.query.hasFocus());
-      assertTrue(t.panel.query.requestFocus());
+      assertTrue(t.panel.query.hasFocus());
       t.panel.dismissTyping();
       assertFalse(t.panel.query.hasFocus());
       screenshot(t.panel, "single");
@@ -453,9 +467,9 @@ public class PocketTest {
     host.onStartCommand(new Intent(), 0, 0);
     host.expand();
     SearchPanel panel = org.robolectric.util.ReflectionHelpers.getField(host, "panel");
+    openResults(panel);
     TapPage page = find(panel, TapPage.class, null);
     waitFor(() -> page.isShown() && page.getHeight() > 0 && thumbnail(page));
-    focusOverlay(panel);
     ImageView photo = find(page, ImageView.class, null);
     assertNull(panel.grid);
     assertTrue(photo.isAttachedToWindow());
@@ -472,7 +486,10 @@ public class PocketTest {
     host.expand();
     SearchPanel next = org.robolectric.util.ReflectionHelpers.getField(host, "panel");
     assertSimple(next);
-    waitFor(() -> find(next, TapPage.class, null).isShown());
+    waitFor(() -> next.chips.getChildCount() > 0);
+    assertTrue(next.searchOnly());
+    assertFalse(find(next, TapPage.class, null).isShown());
+    assertFalse(next.query.hasFocus());
     helper.destroy();
   }
 
@@ -487,9 +504,9 @@ public class PocketTest {
     host.onStartCommand(new Intent(), 0, 0);
     host.expand();
     SearchPanel panel = org.robolectric.util.ReflectionHelpers.getField(host, "panel");
+    openResults(panel);
     TapPage page = find(panel, TapPage.class, null);
     waitFor(() -> page.isShown() && page.getHeight() > 0 && thumbnail(page));
-    focusOverlay(panel);
     View window = panel.getRootView();
     int height =
         host.getSystemService(WindowManager.class).getCurrentWindowMetrics().getBounds().height();
@@ -543,9 +560,9 @@ public class PocketTest {
     host.onStartCommand(new Intent(), 0, 0);
     host.expand();
     SearchPanel panel = org.robolectric.util.ReflectionHelpers.getField(host, "panel");
+    openResults(panel);
     TapPage page = find(panel, TapPage.class, null);
     waitFor(() -> page.isShown() && page.getHeight() > 0 && thumbnail(page));
-    focusOverlay(panel);
     ImageView photo = find(page, ImageView.class, null);
     host.tap(photo, db.list().get(0), 1);
     assertNull(org.robolectric.util.ReflectionHelpers.getField(host, "dragSession"));
@@ -553,6 +570,57 @@ public class PocketTest {
     touchDownAt(panel, photo);
     assertNull(org.robolectric.util.ReflectionHelpers.getField(host, "dragSession"));
     assertNull(Shadows.shadowOf((Application) app).getNextStartedActivity());
+    helper.destroy();
+  }
+
+  @Test
+  public void bubbleShowsOnlyCenteredSearchUntilTapped() throws Exception {
+    try (Incoming img = image()) {
+      db.save(img, "猫猫");
+    }
+    ShadowSettings.setCanDrawOverlays(true);
+    var helper = Robolectric.buildService(BubbleService.class).create();
+    BubbleService host = helper.get();
+    host.onStartCommand(new Intent(), 0, 0);
+    ImageView bubble = org.robolectric.util.ReflectionHelpers.getField(host, "bubble");
+    bubble.performClick();
+    SearchPanel panel = org.robolectric.util.ReflectionHelpers.getField(host, "panel");
+    focusOverlay(panel);
+    waitFor(() -> panel.chips.getChildCount() > 0 && panel.getHeight() > 0);
+    View window = panel.getRootView();
+    TapPage page = find(panel, TapPage.class, null);
+    var keyboard = Shadows.shadowOf(host.getSystemService(InputMethodManager.class));
+    int originalTop = panel.getTop();
+    assertEquals(
+        (window.getHeight() - window.getPaddingBottom()) / 2,
+        panel.getTop() + panel.getHeight() / 2,
+        1);
+    assertEquals(window.getWidth() / 2, panel.getLeft() + panel.getWidth() / 2, 1);
+    assertTrue(panel.query.isShown());
+    assertFalse(panel.query.hasFocus());
+    assertFalse(keyboard.isSoftInputVisible());
+    assertFalse(panel.canSend());
+    assertFalse(panel.empty.isShown());
+    assertFalse(panel.chips.isShown());
+    assertFalse(page.isShown());
+    assertFalse(find(panel, TextView.class, "收起").isShown());
+    screenshot(window, "center");
+
+    touchAt(panel, panel.query, MotionEvent.ACTION_DOWN);
+    assertTrue(panel.searchOnly());
+    touchAt(panel, panel.query, MotionEvent.ACTION_UP);
+    waitFor(() -> panel.canSend() && page.isShown() && thumbnail(page));
+    assertTrue(panel.getY() < originalTop);
+    assertEquals(0f, panel.getTranslationY(), 0f);
+    assertNull(panel.getClipBounds());
+    assertTrue(panel.query.hasFocus());
+    assertTrue(keyboard.isSoftInputVisible());
+    assertTrue(panel.chips.isShown());
+    assertTrue(find(panel, TextView.class, "收起").isShown());
+    assertNull(org.robolectric.util.ReflectionHelpers.getField(host, "dragSession"));
+    window.performClick();
+    assertFalse(keyboard.isSoftInputVisible());
+    assertTrue(bubble.isShown());
     helper.destroy();
   }
 
@@ -569,6 +637,7 @@ public class PocketTest {
     service.expand();
     SearchPanel panel = org.robolectric.util.ReflectionHelpers.getField(service, "panel");
     assertNotNull(panel);
+    openResults(panel);
     TapPage page = find(panel, TapPage.class, null);
     waitFor(page::isShown);
     panel.query.setText("爱莉 狗");
@@ -610,6 +679,7 @@ public class PocketTest {
     service.onStartCommand(new Intent(), 0, 0);
     service.expand();
     SearchPanel overlay = org.robolectric.util.ReflectionHelpers.getField(service, "panel");
+    openResults(overlay);
     waitFor(() -> find(overlay, TapPage.class, null).isShown());
     assertSimple(overlay);
     overlay.query.setText("粉发");
@@ -618,6 +688,7 @@ public class PocketTest {
     waitFor(() -> quick.isShown() && quick.getHeight() > 0 && thumbnail(quick));
     waitFor(() -> thumbnail(((ViewGroup) quick.getChildAt(2)).getChildAt(4)));
     screenshot(overlay, "floating");
+    screenshot(overlay.getRootView(), "expanded");
     ImageView first = find(quick, ImageView.class, null);
     Object original = first.getTag();
     TextView next = find(quick, TextView.class, "下一页");

@@ -3,14 +3,17 @@ package cn.biaoqing.pocket;
 import static android.view.ViewGroup.LayoutParams.*;
 import static cn.biaoqing.pocket.Ui.*;
 
+import android.animation.ValueAnimator;
 import android.content.*;
 import android.database.ContentObserver;
 import android.graphics.*;
 import android.os.*;
 import android.provider.MediaStore;
 import android.view.*;
+import android.view.animation.DecelerateInterpolator;
 import android.view.inputmethod.*;
 import android.widget.*;
+import androidx.core.view.OneShotPreDrawListener;
 import java.util.*;
 
 final class SearchPanel extends LinearLayout {
@@ -34,12 +37,22 @@ final class SearchPanel extends LinearLayout {
   private boolean failed;
   private final TapPage tapPage;
   private final Runnable clearHint = () -> tapHint(null);
+  private boolean searchOnly;
+  private ValueAnimator reveal;
 
   void tapHint(String hint) {
     removeCallbacks(clearHint);
     count.setText(hint);
     count.setVisibility(hint == null ? GONE : VISIBLE);
     if (hint != null) postDelayed(clearHint, 3200L);
+  }
+
+  boolean searchOnly() {
+    return searchOnly;
+  }
+
+  boolean canSend() {
+    return reveal != null && reveal.getAnimatedFraction() >= 1f;
   }
 
   int preferredHeight() {
@@ -68,6 +81,7 @@ final class SearchPanel extends LinearLayout {
     ui = new Ui(c);
     pocket = Pocket.get(c);
     compact = c instanceof BubbleService;
+    searchOnly = compact;
     if (compact) setFocusableInTouchMode(true);
     setOrientation(VERTICAL);
     observer =
@@ -84,7 +98,7 @@ final class SearchPanel extends LinearLayout {
     }
     LinearLayout bar = ui.box(false);
     bar.setPadding(ui.dp(11), 0, 0, 0);
-    bar.setBackground(ui.round(compact ? SOFT : WHITE, 17));
+    bar.setBackground(ui.round(WHITE, 17));
     bar.addView(ui.logo(R.drawable.search), ui.dp(21), ui.dp(21));
     query = ui.input("搜标签，如「爱莉 猫猫」");
     query.setImeOptions(EditorInfo.IME_ACTION_SEARCH | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
@@ -115,7 +129,20 @@ final class SearchPanel extends LinearLayout {
     if (compact) {
       TextView dismiss = ui.button("收起", Color.TRANSPARENT, VIOLET, v -> close.run());
       dismiss.setPadding(ui.dp(10), 0, ui.dp(2), 0);
+      dismiss.setVisibility(GONE);
       head.addView(dismiss);
+      // Only a deliberate tap can focus the field when the overlay gains window focus.
+      query.setFocusable(false);
+      OnClickListener open =
+          v -> {
+            if (!searchOnly) return;
+            searchOnly = false;
+            dismiss.setVisibility(VISIBLE);
+            bar.setBackground(ui.round(SOFT, 17));
+            openResults();
+          };
+      query.setOnClickListener(open);
+      setOnClickListener(open);
     }
     addView(head);
     chips = ui.box(false);
@@ -125,7 +152,9 @@ final class SearchPanel extends LinearLayout {
     empty.setGravity(Gravity.CENTER);
     empty.setLineSpacing(ui.dp(6), 1);
     if (compact) {
+      empty.setVisibility(GONE);
       FrameLayout tags = new FrameLayout(c);
+      tags.setVisibility(GONE);
       tags.addView(strip);
       count.setBackgroundColor(WHITE);
       count.setTextColor(0xff94430b);
@@ -165,9 +194,37 @@ final class SearchPanel extends LinearLayout {
         });
   }
 
+  private void openResults() {
+    int startTop = getTop(), startHeight = getHeight();
+    if (loaded) filter(true);
+    else empty.setVisibility(VISIBLE);
+    // Lay out at the final size once. Clipping avoids repaging while the keyboard slides in.
+    reveal = ValueAnimator.ofFloat(0f, 1f);
+    reveal.setDuration(210);
+    reveal.setInterpolator(new DecelerateInterpolator());
+    reveal.addUpdateListener(
+        a -> {
+          float progress = a.getAnimatedFraction();
+          setTranslationY((startTop - getTop()) * (1f - progress));
+          int bottom = startHeight + Math.round((getHeight() - startHeight) * progress);
+          setClipBounds(progress < 1f ? new Rect(0, 0, getWidth(), bottom) : null);
+        });
+    OneShotPreDrawListener.add(this, reveal::start);
+    requestLayout();
+    query.setFocusableInTouchMode(true);
+    query.requestFocus();
+    query.post(
+        () -> {
+          if (query.isAttachedToWindow() && query.hasFocus())
+            getContext()
+                .getSystemService(InputMethodManager.class)
+                .showSoftInput(query, InputMethodManager.SHOW_IMPLICIT);
+        });
+  }
+
   @Override
   protected void onMeasure(int width, int height) {
-    if (compact) {
+    if (compact && !searchOnly) {
       // Collapse the tag strip on very short layouts. Inline errors replace the strip.
       View row = (View) strip.getParent();
       boolean small = MeasureSpec.getSize(height) < ui.dp(200);
@@ -217,6 +274,7 @@ final class SearchPanel extends LinearLayout {
 
   @Override
   protected void onDetachedFromWindow() {
+    if (reveal != null) reveal.cancel();
     removeCallbacks(clearHint);
     ++version;
     removeCallbacks(reload);
@@ -288,7 +346,7 @@ final class SearchPanel extends LinearLayout {
   }
 
   private void filter(boolean top) {
-    if (!loaded) return;
+    if (!loaded || searchOnly) return;
     results = Tags.filter(all, query.getText().toString());
     String prefix = query.length() > 0 ? "匹配 " : "全部 ";
     if (!compact)
