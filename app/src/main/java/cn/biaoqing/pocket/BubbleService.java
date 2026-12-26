@@ -25,6 +25,13 @@ public final class BubbleService extends Service {
   private SearchPanel panel;
   // Scoped to this floating-ball session. Do not make quick delivery an installation default.
   boolean quickMode;
+  static final String YIELD_FIRST = "yield_first";
+
+  static boolean yieldFirst(Context c) {
+    return c.getSharedPreferences("bubble", 0).getBoolean(YIELD_FIRST, true);
+  }
+
+  private boolean yieldFirst;
   private int topInset, bottomInset;
 
   private TapArea chatBounds(int screenHeight, int visibleBottom) {
@@ -179,6 +186,7 @@ public final class BubbleService extends Service {
 
   void expand() {
     if (shield != null || getSystemService(KeyguardManager.class).isKeyguardLocked()) return;
+    yieldFirst = yieldFirst(this);
     topInset = 0;
     bottomInset = 0;
     StickerKeyboard keyboard = StickerKeyboard.active();
@@ -187,6 +195,15 @@ public final class BubbleService extends Service {
     shield =
         new FrameLayout(this) {
           private final int[] origin = new int[2];
+
+          @Override
+          public boolean dispatchTouchEvent(MotionEvent e) {
+            if (dragSession != null && dragSession.active()) {
+              dragSession.touch(e);
+              if (e.getActionMasked() != MotionEvent.ACTION_CANCEL) return true;
+            }
+            return super.dispatchTouchEvent(e);
+          }
 
           @Override
           protected void onMeasure(int w, int h) {
@@ -224,6 +241,7 @@ public final class BubbleService extends Service {
             return super.dispatchKeyEvent(e);
           }
         };
+    shield.setMotionEventSplittingEnabled(false);
     shield.setBackgroundColor(0x360d0a19);
     shield.setOnClickListener(v -> collapse());
     panel =
@@ -259,7 +277,9 @@ public final class BubbleService extends Service {
         new WindowManager.LayoutParams(
             MATCH_PARENT, MATCH_PARENT, TYPE_APPLICATION_OVERLAY, flags, PixelFormat.TRANSLUCENT);
     w.gravity = Gravity.TOP | Gravity.START;
-    w.softInputMode = SOFT_INPUT_ADJUST_RESIZE | SOFT_INPUT_STATE_ALWAYS_VISIBLE;
+    w.softInputMode =
+        SOFT_INPUT_ADJUST_RESIZE
+            | (panel.isQuick() ? SOFT_INPUT_STATE_ALWAYS_HIDDEN : SOFT_INPUT_STATE_ALWAYS_VISIBLE);
     shield.setOnApplyWindowInsetsListener(
         (v, insets) -> {
           int oldTop = topInset, oldBottom = bottomInset;
@@ -280,7 +300,7 @@ public final class BubbleService extends Service {
     try {
       wm.addView(shield, w);
       bubble.setVisibility(View.GONE);
-      if (!direct) panel.type();
+      if (!direct && !panel.isQuick()) panel.type();
     } catch (RuntimeException e) {
       collapse();
       ui.toast("请重新开启悬浮窗权限");
@@ -342,9 +362,10 @@ public final class BubbleService extends Service {
     if (!area.contains(y)) {
       getSystemService(InputMethodManager.class)
           .hideSoftInputFromWindow(shield.getWindowToken(), 0);
-      ui.toast("此处靠近聊天栏，收起键盘后再试");
+      panel.tapHint("收起键盘后再试");
       return;
     }
+    panel.tapHint(null);
     beginDrag(source, s, true);
   }
 
@@ -366,14 +387,20 @@ public final class BubbleService extends Service {
               wm,
               quick,
               this::collapse,
-              () -> {
+              reason -> {
                 if (shield == null) return;
                 if (quick) {
-                  // Never replay failed drops, change the clipboard or open the contact picker.
-                  if (panel != null) panel.refresh();
-                } else if (shield.getChildCount() == 1) preview(item);
+                  // Keep this attempt's status inside the panel. Never queue toasts over QQ.
+                  if (panel != null) {
+                    panel.dismissTyping();
+                    panel.tapHint(reason);
+                  }
+                } else {
+                  ui.toast(reason);
+                  if (shield.getChildCount() == 1) preview(item);
+                }
               });
-      dragSession.start(image, item);
+      dragSession.start(image, item, quick && yieldFirst);
     }
     return true;
   }

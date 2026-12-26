@@ -38,6 +38,27 @@ final class SearchPanel extends LinearLayout {
   private boolean failed;
   private boolean qqShare;
   private boolean quick;
+  private String lastHint;
+  private CharSequence usualCount = "";
+  private final Runnable clearHint = () -> tapHint(null);
+
+  void tapHint(String hint) {
+    removeCallbacks(clearHint);
+    lastHint = hint;
+    count.setTextColor(hint == null ? MUTED : 0xff94430b);
+    count.setText(hint == null ? usualCount : hint);
+    if (hint != null) postDelayed(clearHint, 3200L);
+  }
+
+  void dismissTyping() {
+    if (!quick || !isAttachedToWindow()) return;
+    query.clearFocus();
+    requestFocus();
+    getContext()
+        .getSystemService(InputMethodManager.class)
+        .hideSoftInputFromWindow(getWindowToken(), 0);
+  }
+
   private final FrameLayout body;
   private final TapPage tapPage;
   private TextView tapMode;
@@ -60,6 +81,7 @@ final class SearchPanel extends LinearLayout {
     dragSlop = ViewConfiguration.get(c).getScaledTouchSlop();
     this.compact = compact;
     this.direct = direct;
+    if (compact) setFocusableInTouchMode(true);
     this.select = select;
     this.hold = hold;
     setOrientation(VERTICAL);
@@ -265,6 +287,8 @@ final class SearchPanel extends LinearLayout {
     disarm();
     quick = selectedMode == tapMode;
     qqShare = selectedMode == qqMode;
+    tapHint(null);
+    if (quick) dismissTyping();
     if (getContext() instanceof BubbleService) {
       ((BubbleService) getContext()).quickMode = quick;
     }
@@ -283,7 +307,7 @@ final class SearchPanel extends LinearLayout {
       query.requestFocus();
       query.postDelayed(
           () -> {
-            if (isAttachedToWindow() && query.hasFocus())
+            if (isAttachedToWindow() && query.hasFocus() && (!quick || query.length() == 0))
               getContext()
                   .getSystemService(InputMethodManager.class)
                   .showSoftInput(query, InputMethodManager.SHOW_IMPLICIT);
@@ -332,6 +356,7 @@ final class SearchPanel extends LinearLayout {
 
   @Override
   protected void onDetachedFromWindow() {
+    removeCallbacks(clearHint);
     disarm();
     touching = false;
     ++version;
@@ -412,7 +437,7 @@ final class SearchPanel extends LinearLayout {
         keyboard != null && Delivery.acceptsImages(keyboard.getCurrentInputEditorInfo());
     String suffix = "  ·  点图编辑标签，长按分享";
     if (compact && !direct) suffix = qqShare ? "  ·  需选联系人" : "  ·  按住拖出";
-    if (quick) suffix = "  ·  按下即投放";
+    if (quick) suffix = BubbleService.yieldFirst(getContext()) ? "  ·  先让开" : "  ·  立即启动";
     if (direct && getContext() instanceof BubbleService)
       suffix = accepts ? "  ·  点图插入，按住拖出" : "  ·  按住图片拖到聊天框";
     else if (direct) {
@@ -420,8 +445,8 @@ final class SearchPanel extends LinearLayout {
       else if (keyboard != null && keyboard.inQQ()) suffix = "  ·  QQ 未声明接收图片，点图预览";
       else suffix = "  ·  点图复制，长按分享";
     }
-    count.setText(
-        failed ? "相册不可用" : prefix + results.size() + " 张" + (all.isEmpty() ? "" : suffix));
+    usualCount = failed ? "相册不可用" : prefix + results.size() + " 张" + (all.isEmpty() ? "" : suffix);
+    if (top || failed || lastHint == null) tapHint(null);
     empty.setText(
         failed
             ? "暂时读不到相册，请检查权限"

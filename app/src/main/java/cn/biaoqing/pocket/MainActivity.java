@@ -237,13 +237,32 @@ public final class MainActivity extends Screen {
     new AlertDialog.Builder(this)
         .setTitle("表情口袋")
         .setItems(
-            new String[] {"使用说明", "启用图片键盘（可选）", "切换输入法"},
+            new String[] {"使用说明", "点发方式", "启用图片键盘（可选）", "切换输入法"},
             (d, i) -> {
               if (i == 0) instructions();
-              else if (i == 1) keyboard();
+              else if (i == 1) quickSettings();
+              else if (i == 2) keyboard();
               else getSystemService(InputMethodManager.class).showInputMethodPicker();
             })
         .setNegativeButton("关闭", null)
+        .show();
+  }
+
+  private void quickSettings() {
+    new AlertDialog.Builder(this)
+        .setTitle("点发方式")
+        .setSingleChoiceItems(
+            new String[] {"先让开悬浮窗，再启动拖放（默认）", "立即启动拖放，再让开悬浮窗"},
+            BubbleService.yieldFirst(this) ? 0 : 1,
+            (dialog, choice) -> {
+              getSharedPreferences("bubble", 0)
+                  .edit()
+                  .putBoolean(BubbleService.YIELD_FIRST, choice == 0)
+                  .apply();
+              dialog.dismiss();
+              ui.toast("下次展开悬浮球时生效");
+            })
+        .setNegativeButton("取消", null)
         .show();
   }
 
@@ -254,7 +273,7 @@ public final class MainActivity extends Screen {
             "在 QQ 或微信打开图片，用「其他应用打开」或系统分享选择「保存到表情口袋」，添加标签后保存。\n\n"
                 + "图片放在系统「表情包」相册。只搜本应用登记的图，移到回收站后隐藏。卸载会丢失本地标签，原图留在相册。\n\n"
                 + "打开聊天后搜索标签。选「点发」后点图片，面板让开时原地松手。请先核对下方会话，按下就开始投放，翻页只用按钮。此模式在本次悬浮球运行期间保留，锁屏重置。\n\n"
-                + "若轻点无效，按到面板消失再松手，或切回「复制」长按拖出。「QQ 分享」仍需选人。\n\n"
+                + "若原地点击无效，试着轻滑一点再松手，或从菜单切换「点发方式」。「QQ 分享」仍需选人。\n\n"
                 + "要尝试插入当前聊天框，可在菜单启用图片键盘。接收方决定能否贴图和是否需要确认。")
         .setPositiveButton("知道了", null)
         .show();

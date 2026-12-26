@@ -430,6 +430,205 @@ public class PocketTest {
     e.recycle();
   }
 
+  private final class DragCase implements AutoCloseable {
+    final org.robolectric.android.controller.ServiceController<BubbleService> helper;
+    final BubbleService host;
+    final FrameLayout window;
+    final SearchPanel panel;
+    final ImageView photo;
+    final Sticker sticker;
+    final PictureDrag drag;
+    final int oldFlags;
+    int launches;
+    boolean transparentAtLaunch;
+    String error;
+    boolean started;
+
+    DragCase(boolean quick) throws Exception {
+      try (Incoming image = image()) {
+        db.save(image, "猫");
+      }
+      sticker = db.list().get(0);
+      ShadowSettings.setCanDrawOverlays(true);
+      helper = Robolectric.buildService(BubbleService.class).create();
+      host = helper.get();
+      host.onStartCommand(new Intent(), 0, 0);
+      host.expand();
+      panel = org.robolectric.util.ReflectionHelpers.getField(host, "panel");
+      window = (FrameLayout) panel.getRootView();
+      find(panel, TextView.class, "点发").performClick();
+      TapPage page = find(panel, TapPage.class, null);
+      waitFor(() -> page.isShown() && page.getHeight() > 0 && thumbnail(page));
+      focusOverlay(panel);
+      photo = find(page, ImageView.class, null);
+      oldFlags = layout().flags;
+      drag =
+          new PictureDrag(
+              new Ui(host),
+              window,
+              host.getSystemService(WindowManager.class),
+              quick,
+              () -> fail("No recipient in the test fixture"),
+              message -> {
+                error = message;
+                panel.tapHint(message);
+              },
+              (clip, shadow, token, flags) -> {
+                assertEquals(sticker.uri, clip.getItemAt(0).getUri());
+                assertEquals(PictureDrag.GRANTS, flags);
+                transparentAtLaunch =
+                    layout().alpha == 0f
+                        && (layout().flags & WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE) != 0;
+                launches++;
+                return started;
+              });
+    }
+
+    WindowManager.LayoutParams layout() {
+      return (WindowManager.LayoutParams) window.getLayoutParams();
+    }
+
+    void input(int action) {
+      long now = SystemClock.uptimeMillis();
+      MotionEvent e = MotionEvent.obtain(now, now, action, 40.25f, 80.5f, 0);
+      drag.touch(e);
+      e.recycle();
+    }
+
+    void checkRestored() {
+      assertFalse(drag.active());
+      assertEquals(oldFlags, layout().flags);
+      assertEquals(1f, layout().alpha, 0f);
+      assertNull(Shadows.shadowOf((Application) app).getNextStartedActivity());
+    }
+
+    public void close() {
+      drag.cancel();
+      helper.destroy();
+    }
+  }
+
+  @Test
+  public void yieldThenStartOnceWhileStationary() throws Exception {
+    try (DragCase t = new DragCase(true)) {
+      assertTrue(BubbleService.yieldFirst(t.host));
+      t.drag.start(t.photo, t.sticker, true);
+      assertEquals(0, t.launches);
+      assertEquals(0f, t.layout().alpha, 0);
+      Shadows.shadowOf(Looper.getMainLooper()).idleFor(100, TimeUnit.MILLISECONDS);
+      assertEquals(1, t.launches);
+      assertTrue(t.transparentAtLaunch);
+      t.checkRestored();
+      assertEquals(
+          WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN,
+          t.layout().softInputMode & WindowManager.LayoutParams.SOFT_INPUT_MASK_STATE);
+      assertEquals(t.error, t.panel.count.getText().toString());
+      t.panel.tapHint(null);
+      assertFalse(t.panel.count.getText().toString().contains("未能"));
+      t.drag.start(t.photo, t.sticker, true);
+      assertEquals(1, t.launches);
+    }
+  }
+
+  @Test
+  public void earlyMoveDoesNotWaitForSlopOrLaunchTwice() throws Exception {
+    try (DragCase t = new DragCase(true)) {
+      t.started = true;
+      t.drag.start(t.photo, t.sticker, true);
+      t.input(MotionEvent.ACTION_MOVE);
+      assertTrue(t.transparentAtLaunch);
+      assertEquals(1, t.launches);
+      t.input(MotionEvent.ACTION_MOVE);
+      t.input(MotionEvent.ACTION_CANCEL);
+      Shadows.shadowOf(Looper.getMainLooper()).idleFor(120, TimeUnit.MILLISECONDS);
+      assertEquals(1, t.launches);
+      assertTrue(t.drag.active());
+      Shadows.shadowOf(Looper.getMainLooper()).idleFor(5, TimeUnit.SECONDS);
+      assertTrue(t.error.contains("结果未知"));
+      t.checkRestored();
+      assertEquals(1, t.launches);
+    }
+  }
+
+  @Test
+  public void releaseBeforeFrameNeverLaunchesLater() throws Exception {
+    try (DragCase t = new DragCase(true)) {
+      t.drag.start(t.photo, t.sticker, true);
+      t.input(MotionEvent.ACTION_UP);
+      assertTrue(t.error.contains("松手过早"));
+      Shadows.shadowOf(Looper.getMainLooper()).idleFor(200, TimeUnit.MILLISECONDS);
+      assertEquals(0, t.launches);
+      t.checkRestored();
+    }
+  }
+
+  @Test
+  public void sourceReboundDuringFrameCancels() throws Exception {
+    try (DragCase t = new DragCase(true)) {
+      t.drag.start(t.photo, t.sticker, true);
+      t.photo.setTag("another image");
+      Shadows.shadowOf(Looper.getMainLooper()).idleFor(100, TimeUnit.MILLISECONDS);
+      assertEquals(0, t.launches);
+      t.checkRestored();
+    }
+  }
+
+  @Test
+  public void cancelBeforeTransferNeverStartsAShare() throws Exception {
+    try (DragCase t = new DragCase(true)) {
+      t.drag.start(t.photo, t.sticker, true);
+      t.input(MotionEvent.ACTION_CANCEL);
+      Shadows.shadowOf(Looper.getMainLooper()).idleFor(200, TimeUnit.MILLISECONDS);
+      assertEquals(0, t.launches);
+      t.checkRestored();
+      assertEquals(1, album.rows.size());
+    }
+  }
+
+  @Test
+  public void quickOverlayReopensWithoutAutoFocusAndHonorsChoice() throws Exception {
+    try (DragCase t = new DragCase(true)) {
+      assertTrue(BubbleService.yieldFirst(t.host));
+      t.host
+          .getSharedPreferences("bubble", 0)
+          .edit()
+          .putBoolean(BubbleService.YIELD_FIRST, false)
+          .apply();
+      find(t.panel, TextView.class, "收起").performClick();
+      t.host.expand();
+      SearchPanel next = org.robolectric.util.ReflectionHelpers.getField(t.host, "panel");
+      waitFor(() -> next.count.getText().toString().contains("立即启动"));
+      focusOverlay(next);
+      Shadows.shadowOf(Looper.getMainLooper()).idleFor(200, TimeUnit.MILLISECONDS);
+      assertFalse(next.query.hasFocus());
+      assertTrue(next.query.requestFocus());
+      assertTrue(next.query.hasFocus());
+      next.dismissTyping();
+      assertFalse(next.query.hasFocus());
+      assertTrue(next.isQuick());
+    }
+  }
+
+  @Test
+  public void immediateOrderStillAvailable() throws Exception {
+    try (DragCase t = new DragCase(true)) {
+      t.drag.start(t.photo, t.sticker, false);
+      assertEquals(1, t.launches);
+      assertFalse(t.transparentAtLaunch);
+      t.checkRestored();
+    }
+  }
+
+  @Test
+  public void manualDragNeverQueuesAFrame() throws Exception {
+    try (DragCase t = new DragCase(false)) {
+      t.drag.start(t.photo, t.sticker, true);
+      assertEquals(1, t.launches);
+      assertFalse(t.transparentAtLaunch);
+      t.checkRestored();
+    }
+  }
+
   @Test
   public void quickStartsDuringDownWithoutShareOrClipboard() throws Exception {
     try (Incoming img = image()) {

@@ -138,6 +138,8 @@ final class TapPage extends LinearLayout {
         ui.toast("等缩略图载入后再点");
         return true;
       }
+      // Ask Android to deliver any small natural movement promptly for this touch stream only.
+      requestUnbufferedDispatch(event);
       host.tap(image, item, event.getRawY());
       return true;
     }
