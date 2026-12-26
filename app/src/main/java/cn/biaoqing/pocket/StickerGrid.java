@@ -15,7 +15,7 @@ import java.util.*;
 final class StickerGrid extends GridView {
   private static final int COLUMNS = 3, ROWS = 4;
   static final int PAGER_HEIGHT = 48;
-  static final int PAGE_SIZE = COLUMNS * ROWS;
+  private static final int PAGE_SIZE = COLUMNS * ROWS;
   private static final int GAP = 7;
   final LinearLayout pager;
   private final TextView previous, next, number;

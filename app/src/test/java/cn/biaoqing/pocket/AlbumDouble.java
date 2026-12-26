@@ -7,10 +7,12 @@ import android.net.*;
 import android.os.*;
 import java.io.*;
 import java.util.*;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.robolectric.shadows.ShadowContentResolver;
 
 public final class AlbumDouble extends ContentProvider {
   final Map<Long, ContentValues> rows = new LinkedHashMap<>();
+  final AtomicInteger albumQueries = new AtomicInteger();
   long next = 1;
   boolean failPublish;
 
@@ -67,6 +69,7 @@ public final class AlbumDouble extends ContentProvider {
 
   @Override
   public Cursor query(Uri uri, String[] projection, String where, String[] args, String sort) {
+    if (Catalog.ALBUM.equals(uri)) albumQueries.incrementAndGet();
     if (!Catalog.ALBUM.equals(uri)) {
       if (!Catalog.ALBUM.equals(ContentUris.removeId(uri)))
         throw new AssertionError("Unexpected URI");

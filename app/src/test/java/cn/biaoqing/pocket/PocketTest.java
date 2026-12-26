@@ -1341,18 +1341,25 @@ public class PocketTest {
     waitFor(() -> allLoaded(grid, 12));
     long[] expected = {1, 4, 2, 17, 16, 15, 14, 13, 12, 11, 10, 9};
     for (int i = 0; i < 12; i++) assertEquals(expected[i], grid.getItemIdAtPosition(i));
-    assertFalse(grid.pager.isShown());
+    assertTrue(grid.pager.isShown());
+    find(panel, TextView.class, "下一页").performClick();
+    waitFor(() -> allLoaded(grid, 4));
+    for (int i = 0; i < 4; i++) assertEquals(8 - i, grid.getItemIdAtPosition(i));
+    assertTrue(find(panel, TextView.class, "2 / 2").isShown());
     panel.query.setText("猫猫");
     waitFor(() -> allLoaded(grid, 12) && grid.pager.isShown());
     assertEquals(1, grid.getItemIdAtPosition(0));
+    find(panel, TextView.class, "下一页").performClick();
+    waitFor(() -> allLoaded(grid, 4));
     panel.query.setText("");
-    waitFor(() -> allLoaded(grid, 12) && !grid.pager.isShown());
+    waitFor(() -> allLoaded(grid, 12) && grid.pager.isShown());
+    assertTrue(find(panel, TextView.class, "1 / 2").isShown());
     for (int i = 0; i < 12; i++) assertEquals(expected[i], grid.getItemIdAtPosition(i));
     helper.destroy();
   }
 
   @Test
-  public void favoritesExcludeRecentLowUseImagesButSearchStillFindsThem() throws Exception {
+  public void laterPagesAndSearchBothIncludeLowerRankedImages() throws Exception {
     addBatch(17);
     db.getWritableDatabase().execSQL("UPDATE tagged SET uses=id,last_used=100-id");
     ShadowSettings.setCanDrawOverlays(true);
@@ -1365,11 +1372,59 @@ public class PocketTest {
     waitFor(() -> allLoaded(grid, 12));
     assertEquals(12, grid.getCount());
     for (int i = 0; i < 12; i++) assertEquals(17 - i, grid.getItemIdAtPosition(i));
-    assertFalse(grid.pager.isShown());
+    assertTrue(grid.pager.isShown());
+    find(panel, TextView.class, "下一页").performClick();
+    waitFor(() -> allLoaded(grid, 5));
+    assertEquals(1, grid.getItemIdAtPosition(4));
     panel.query.setText("抱抱");
     waitFor(() -> allLoaded(grid, 1));
+    assertFalse(grid.pager.isShown());
     assertEquals(1, grid.getItemIdAtPosition(0));
     helper.destroy();
+  }
+
+  @Test
+  public void emptyQueryPagesThroughWholeLibraryWithoutRereadingAlbum() throws Exception {
+    addBatch(301);
+    db.getWritableDatabase().execSQL("UPDATE tagged SET uses=50 WHERE id=1");
+    try (FloatingIcon icon = new FloatingIcon()) {
+      icon.view.performClick();
+      SearchPanel panel = ReflectionHelpers.getField(icon.host, "panel");
+      StickerGrid grid = panel.grid;
+      waitFor(() -> allLoaded(grid, 12));
+      int reads = album.albumQueries.get();
+      assertTrue(reads > 0);
+      Object first = grid.getItemAtPosition(0);
+      TextView next = find(panel, TextView.class, "下一页");
+      TextView previous = find(panel, TextView.class, "上一页");
+      Rect buttons = bounds(grid.pager);
+      assertFalse(previous.isEnabled());
+      assertTrue(find(panel, TextView.class, "1 / 26").isShown());
+      for (int page = 0; page < 26; page++) {
+        int count = page == 25 ? 1 : 12;
+        waitFor(() -> allLoaded(grid, count));
+        assertEquals("", panel.query.getText().toString());
+        assertFalse(panel.query.hasFocus());
+        assertEquals(buttons, bounds(grid.pager));
+        for (int n = 0; n < count; n++) {
+          int rank = page * 12 + n;
+          assertEquals(rank == 0 ? 1 : 302 - rank, grid.getItemIdAtPosition(n));
+        }
+        if (page < 25) {
+          assertTrue(next.isEnabled());
+          next.performClick();
+        }
+      }
+      assertFalse(next.isEnabled());
+      assertTrue(find(panel, TextView.class, "26 / 26").isShown());
+      previous.performClick();
+      waitFor(() -> allLoaded(grid, 12));
+      assertEquals(14, grid.getItemIdAtPosition(0));
+      panel.query.setText("  ");
+      waitFor(() -> allLoaded(grid, 12));
+      assertSame(first, grid.getItemAtPosition(0));
+      assertEquals(reads, album.albumQueries.get());
+    }
   }
 
   @Test
@@ -1839,7 +1894,7 @@ public class PocketTest {
     assertEquals(3, grid.getNumColumns());
     assertEquals(first, bounds(grid.getChildAt(0)));
     assertEquals(last, bounds(grid.getChildAt(11)));
-    assertEquals(frame.height() + grid.pager.getHeight(), panel.getHeight());
+    assertEquals(frame, bounds(panel));
     assertEquals(chips, bounds(panel.chips));
     find(panel, TextView.class, "下一页").performClick();
     waitFor(() -> allLoaded(grid, 9));
@@ -1932,6 +1987,7 @@ public class PocketTest {
     assertTrue(overlay.chips.isShown());
     assertFalse(quick.canScrollVertically(1));
     assertSimple(overlay);
+    assertTrue(find(overlay, TextView.class, "1 / 3").isShown());
     screenshot(overlay.getRootView(), "frequent12");
     focusOverlay(overlay);
     View rootWindow = overlay.getRootView();

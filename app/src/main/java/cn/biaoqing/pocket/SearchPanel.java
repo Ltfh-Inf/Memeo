@@ -290,10 +290,7 @@ final class SearchPanel extends LinearLayout {
   private void filter(boolean top) {
     if (!loaded) return;
     String words = query.getText().toString();
-    List<Sticker> results =
-        compact && Tags.split(words).isEmpty()
-            ? all.subList(0, Math.min(all.size(), StickerGrid.PAGE_SIZE))
-            : Tags.filter(all, words);
+    List<Sticker> results = Tags.filter(all, words);
     String prefix = query.length() > 0 ? "匹配 " : "全部 ";
     if (!compact)
       count.setText(
