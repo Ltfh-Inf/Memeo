@@ -24,6 +24,7 @@ public final class BubbleService extends Service {
   private WindowManager.LayoutParams icon;
   private FrameLayout shield;
   private SearchPanel panel;
+  private StickerPreview preview;
   private int topInset, bottomInset;
   private boolean imeVisible;
 
@@ -288,6 +289,8 @@ public final class BubbleService extends Service {
     shield.addView(
         panel,
         new FrameLayout.LayoutParams(width, WRAP_CONTENT, Gravity.TOP | Gravity.CENTER_HORIZONTAL));
+    preview = new StickerPreview(this);
+    shield.addView(preview);
     WindowManager.LayoutParams w =
         new WindowManager.LayoutParams(
             MATCH_PARENT, MATCH_PARENT, TYPE_APPLICATION_OVERLAY, 0, PixelFormat.TRANSLUCENT);
@@ -330,6 +333,24 @@ public final class BubbleService extends Service {
 
   private boolean dragging() {
     return dragSession != null && dragSession.active();
+  }
+
+  void showPreview(ImageView source, Sticker item) {
+    if (preview == null || dragging() || source.getRootView() != shield) return;
+    int[] origin = new int[2];
+    shield.getLocationOnScreen(origin);
+    int edge = ui.dp(9);
+    Rect room =
+        new Rect(
+            edge,
+            Math.max(0, topInset - origin[1]) + edge,
+            shield.getWidth() - edge,
+            Math.min(shield.getHeight(), size().y - bottomInset - origin[1]) - edge);
+    preview.show(source, item, room);
+  }
+
+  void hidePreview() {
+    if (preview != null) preview.hide();
   }
 
   void tap(ImageView source, Sticker s, float y) {
@@ -396,6 +417,7 @@ public final class BubbleService extends Service {
     }
     shield = null;
     panel = null;
+    preview = null;
     if (bubble != null) bubble.setVisibility(View.VISIBLE);
   }
 

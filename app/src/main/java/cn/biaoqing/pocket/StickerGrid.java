@@ -6,6 +6,7 @@ import static cn.biaoqing.pocket.Ui.*;
 import android.content.*;
 import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.GradientDrawable;
 import android.view.*;
 import android.widget.*;
 import java.util.*;
@@ -26,9 +27,18 @@ final class StickerGrid extends GridView {
   private int rowHeight;
   private boolean stale;
 
+  private final int slop;
+  private float downX, downY;
+  private long previewAt;
+  private Tile held;
+  private Sticker selected;
+  private boolean previewing;
+  private final Runnable longPress = this::beginPreview;
+
   StickerGrid(Context c) {
     super(c);
     ui = new Ui(c);
+    slop = ViewConfiguration.get(c).getScaledTouchSlop();
     host = c instanceof BubbleService ? (BubbleService) c : null;
     setNumColumns(
         host == null
@@ -66,6 +76,7 @@ final class StickerGrid extends GridView {
   }
 
   private void showPage(int first) {
+    endGesture();
     int last = Math.max(0, results.size() - 1) / PAGE_SIZE;
     int page = Math.max(0, Math.min(last, first / PAGE_SIZE));
     start = page * PAGE_SIZE;
@@ -81,6 +92,7 @@ final class StickerGrid extends GridView {
 
   void setStale(boolean value) {
     stale = value;
+    if (value) endGesture();
   }
 
   private int visibleRows() {
@@ -120,22 +132,111 @@ final class StickerGrid extends GridView {
   @Override
   public boolean dispatchTouchEvent(MotionEvent event) {
     if (host == null) return super.dispatchTouchEvent(event);
-    // Only the buttons change pages. Hand the original pointer to Android immediately.
-    if (event.getActionMasked() != MotionEvent.ACTION_DOWN
-        || event.getPointerCount() != 1
-        || stale
-        || !hasWindowFocus()) return true;
-    int position = pointToPosition((int) event.getX(), (int) event.getY());
-    if (position < 0 || position >= adapter.getCount()) return true;
+    if (event.getPointerCount() != 1 || stale || !hasWindowFocus()) {
+      endGesture();
+      return true;
+    }
+    float x = event.getX(), y = event.getY();
+    switch (event.getActionMasked()) {
+      case MotionEvent.ACTION_DOWN:
+        endGesture();
+        if (!select(x, y)) return true;
+        downX = x;
+        downY = y;
+        requestUnbufferedDispatch(event);
+        previewAt = event.getDownTime() + ViewConfiguration.getLongPressTimeout();
+        getHandler().postAtTime(longPress, previewAt);
+        break;
+      case MotionEvent.ACTION_MOVE:
+        // If rendering delayed the timer, the event timestamp still protects a held finger.
+        if (!previewing && held != null && event.getEventTime() >= previewAt) beginPreview();
+        if (previewing) {
+          select(x, y);
+        } else if (held != null) {
+          float dx = x - downX, dy = y - downY;
+          if (dx * dx + dy * dy > slop * slop) {
+            Tile source = held;
+            Sticker item = selected;
+            endGesture();
+            if (source.getParent() == this && source.shows(item))
+              host.tap(source.image, item, event.getRawY());
+          }
+        }
+        break;
+      case MotionEvent.ACTION_UP:
+      case MotionEvent.ACTION_CANCEL:
+      case MotionEvent.ACTION_POINTER_DOWN:
+      case MotionEvent.ACTION_POINTER_UP:
+        endGesture();
+        break;
+    }
+    return true;
+  }
+
+  private boolean select(float x, float y) {
+    int position = pointToPosition((int) x, (int) y);
+    if (position < 0 || position >= adapter.getCount()) {
+      if (previewing && (x < 0 || y < 0 || x >= getWidth() || y >= getHeight()))
+        clearSelectionPreview();
+      return false;
+    }
     Tile tile = (Tile) getChildAt(position - getFirstVisiblePosition());
     Sticker item = adapter.getItem(position);
     if (tile == null || !tile.shows(item)) {
-      ui.toast("等缩略图载入后再点");
-      return true;
+      if (!previewing) ui.toast("等缩略图载入后再点");
+      return false;
     }
-    requestUnbufferedDispatch(event);
-    host.tap(tile.image, item, event.getRawY());
+    if (tile == held && item == selected) return true;
+    if (held != null) held.setForeground(null);
+    held = tile;
+    selected = item;
+    if (previewing) showSelection();
     return true;
+  }
+
+  private void beginPreview() {
+    removeCallbacks(longPress);
+    if (previewing || held == null) return;
+    if (stale || !hasWindowFocus() || held.getParent() != this || !held.shows(selected)) {
+      endGesture();
+      return;
+    }
+    // Once previewing, this entire touch stream can only browse, never initiate a drag.
+    previewing = true;
+    performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+    showSelection();
+  }
+
+  private void showSelection() {
+    GradientDrawable ring = ui.round(Color.TRANSPARENT, 14);
+    ring.setStroke(ui.dp(2), VIOLET);
+    held.setForeground(ring);
+    host.showPreview(held.image, selected);
+  }
+
+  private void clearSelectionPreview() {
+    if (held != null) held.setForeground(null);
+    if (previewing) host.hidePreview();
+    held = null;
+    selected = null;
+  }
+
+  private void endGesture() {
+    removeCallbacks(longPress);
+    clearSelectionPreview();
+    previewing = false;
+  }
+
+  @Override
+  public void onWindowFocusChanged(boolean focused) {
+    super.onWindowFocusChanged(focused);
+    if (!focused) endGesture();
+  }
+
+  @Override
+  protected void onDetachedFromWindow() {
+    endGesture();
+    super.onDetachedFromWindow();
   }
 
   private final class Tile extends FrameLayout {
