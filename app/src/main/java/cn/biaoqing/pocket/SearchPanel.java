@@ -37,6 +37,15 @@ final class SearchPanel extends LinearLayout {
   private final Runnable reload = this::refresh;
   private boolean failed;
   private boolean qqShare;
+  private boolean quick;
+  private final FrameLayout body;
+  private final TapPage tapPage;
+  private TextView tapMode;
+
+  boolean isQuick() {
+    return quick;
+  }
+
   private ImageView armedImage;
   private Sticker armedSticker;
   private float pointerX, pointerY, startX, startY;
@@ -113,17 +122,23 @@ final class SearchPanel extends LinearLayout {
     if (compact && !direct) {
       LinearLayout row = ui.box(false);
       ui.fill(row, count, ui.dp(45));
-      copyMode = ui.chip("复制", true, v -> setQqShare(false));
-      qqMode = ui.chip("QQ 分享", false, v -> setQqShare(true));
+      copyMode = ui.chip("复制", true, v -> mode(copyMode));
+      qqMode = ui.chip("QQ 分享", false, v -> mode(qqMode));
+      tapMode = ui.chip("点发", false, v -> mode(tapMode));
+      tapMode.setContentDescription("点发，按下图片即开始拖放，在当前聊天原地松手");
+      for (TextView chip : new TextView[] {copyMode, tapMode, qqMode})
+        chip.setPadding(ui.dp(9), 0, ui.dp(9), 0);
+      count.setMaxLines(2);
       copyMode.setContentDescription("点图复制图片");
       qqMode.setContentDescription("点图打开 QQ 分享，需选联系人");
       row.addView(copyMode, WRAP_CONTENT, ui.dp(34));
       ui.gap(row, 5);
+      row.addView(tapMode, WRAP_CONTENT, ui.dp(34));
+      ui.gap(row, 5);
       row.addView(qqMode, WRAP_CONTENT, ui.dp(34));
       addView(row);
-      setQqShare(false);
     } else ui.block(this, count, ui.dp(33));
-    FrameLayout body = new FrameLayout(c);
+    body = new FrameLayout(c);
     grid = new GridView(c);
     grid.setNumColumns(
         compact ? 3 : Math.max(3, getResources().getConfiguration().screenWidthDp / 123));
@@ -133,6 +148,7 @@ final class SearchPanel extends LinearLayout {
     grid.setAdapter(adapter);
     grid.setOnItemClickListener(
         (p, v, i, id) -> {
+          if (quick) return;
           // Only an explicit selection in this panel can open the QQ contact picker.
           Pick pick =
               qqShare
@@ -169,6 +185,13 @@ final class SearchPanel extends LinearLayout {
     body.addView(empty);
     grid.setEmptyView(empty);
     ui.weight(this, body);
+    if (compact && !direct && c instanceof BubbleService) {
+      BubbleService host = (BubbleService) c;
+      tapPage = new TapPage(host);
+      tapPage.setVisibility(GONE);
+      ui.weight(this, tapPage);
+      mode(host.quickMode ? tapMode : copyMode);
+    } else tapPage = null;
     ui.change(
         query,
         () -> {
@@ -176,6 +199,15 @@ final class SearchPanel extends LinearLayout {
           filter(true);
           tint();
         });
+  }
+
+  @Override
+  protected void onMeasure(int width, int height) {
+    // Make room for a row of images on smaller screens when the keyboard is visible.
+    boolean hide =
+        chips.getChildCount() == 0 || (quick && MeasureSpec.getSize(height) < ui.dp(295));
+    strip.setVisibility(hide ? GONE : VISIBLE);
+    super.onMeasure(width, height);
   }
 
   private void disarm() {
@@ -229,15 +261,21 @@ final class SearchPanel extends LinearLayout {
     return super.dispatchTouchEvent(event);
   }
 
-  private void setQqShare(boolean enabled) {
-    qqShare = enabled;
-    for (TextView mode : new TextView[] {copyMode, qqMode}) {
-      boolean active = enabled == (mode == qqMode);
+  private void mode(TextView selectedMode) {
+    disarm();
+    quick = selectedMode == tapMode;
+    qqShare = selectedMode == qqMode;
+    if (getContext() instanceof BubbleService) {
+      ((BubbleService) getContext()).quickMode = quick;
+    }
+    for (TextView mode : new TextView[] {copyMode, tapMode, qqMode}) {
+      boolean active = selectedMode == mode;
       mode.setSelected(active);
       mode.setTextColor(active ? WHITE : VIOLET);
       mode.setBackground(ui.round(active ? VIOLET : TINT, 15));
     }
-    filter(false);
+    filter(true);
+    requestLayout();
   }
 
   void type() {
@@ -271,6 +309,7 @@ final class SearchPanel extends LinearLayout {
   }
 
   private void schedule() {
+    if (tapPage != null) tapPage.markStale();
     removeCallbacks(reload);
     postDelayed(reload, 160);
   }
@@ -373,6 +412,7 @@ final class SearchPanel extends LinearLayout {
         keyboard != null && Delivery.acceptsImages(keyboard.getCurrentInputEditorInfo());
     String suffix = "  ·  点图编辑标签，长按分享";
     if (compact && !direct) suffix = qqShare ? "  ·  需选联系人" : "  ·  按住拖出";
+    if (quick) suffix = "  ·  按下即投放";
     if (direct && getContext() instanceof BubbleService)
       suffix = accepts ? "  ·  点图插入，按住拖出" : "  ·  按住图片拖到聊天框";
     else if (direct) {
@@ -388,6 +428,12 @@ final class SearchPanel extends LinearLayout {
             : all.isEmpty()
                 ? "还没有表情\n在 QQ 或微信打开一张图\n选择「其他应用打开」→「保存到表情口袋」"
                 : "没有匹配的表情\n试试更短的标签，或少输一个词");
+    if (tapPage != null) {
+      boolean paged = quick && !results.isEmpty();
+      body.setVisibility(paged ? GONE : VISIBLE);
+      tapPage.setVisibility(paged ? VISIBLE : GONE);
+      tapPage.setItems(paged ? results : Collections.emptyList(), top);
+    }
     adapter.notifyDataSetChanged();
     if (top) grid.setSelection(0);
   }

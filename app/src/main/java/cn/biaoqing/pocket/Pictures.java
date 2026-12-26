@@ -72,8 +72,10 @@ final class Pictures {
           } catch (Exception ignored) {
             p.main.post(
                 () -> {
-                  if (identity.equals(v.getTag()))
+                  if (identity.equals(v.getTag())) {
+                    v.setTag(null);
                     v.setImageResource(android.R.drawable.ic_menu_report_image);
+                  }
                 });
           }
         });

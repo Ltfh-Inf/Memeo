@@ -23,11 +23,25 @@ public final class BubbleService extends Service {
   private WindowManager.LayoutParams icon;
   private FrameLayout shield;
   private SearchPanel panel;
+  // Scoped to this floating-ball session. Do not make quick delivery an installation default.
+  boolean quickMode;
+  private int topInset, bottomInset;
+
+  private TapArea chatBounds(int screenHeight, int visibleBottom) {
+    return new TapArea(
+        screenHeight,
+        topInset,
+        bottomInset,
+        visibleBottom,
+        getResources().getDisplayMetrics().density);
+  }
+
   private static final String CHANNEL = "bubble";
   private final BroadcastReceiver screenOff =
       new BroadcastReceiver() {
         @Override
         public void onReceive(Context c, Intent intent) {
+          quickMode = false;
           collapse();
         }
       };
@@ -165,11 +179,15 @@ public final class BubbleService extends Service {
 
   void expand() {
     if (shield != null || getSystemService(KeyguardManager.class).isKeyguardLocked()) return;
+    topInset = 0;
+    bottomInset = 0;
     StickerKeyboard keyboard = StickerKeyboard.active();
     int session = keyboard == null ? -1 : keyboard.session();
     boolean direct = keyboard != null;
     shield =
         new FrameLayout(this) {
+          private final int[] origin = new int[2];
+
           @Override
           protected void onMeasure(int w, int h) {
             if (getChildCount() > 0) {
@@ -178,9 +196,20 @@ public final class BubbleService extends Service {
               for (int i = 0; i < getChildCount(); i++) {
                 FrameLayout.LayoutParams layout =
                     (FrameLayout.LayoutParams) getChildAt(i).getLayoutParams();
+                FrameLayout.LayoutParams usual = panelBounds(direct);
+                layout.topMargin = usual.topMargin;
+                int limit = max;
+                if (getChildAt(i) == panel && panel.isQuick()) {
+                  getLocationOnScreen(origin);
+                  int screenHeight = size().y;
+                  TapArea area =
+                      chatBounds(screenHeight, MeasureSpec.getSize(h) - bottom + origin[1]);
+                  // Header and mode switch are above the thumbnails. Pager is below them.
+                  layout.topMargin = Math.max(ui.dp(10), area.top - origin[1] - ui.dp(104));
+                  limit = Math.min(limit, area.bottom - origin[1] + ui.dp(54));
+                }
                 layout.height =
-                    Math.min(
-                        panelBounds(direct).height, Math.max(ui.dp(170), max - layout.topMargin));
+                    Math.min(usual.height, Math.max(ui.dp(170), limit - layout.topMargin));
               }
             }
             super.onMeasure(w, h);
@@ -233,13 +262,19 @@ public final class BubbleService extends Service {
     w.softInputMode = SOFT_INPUT_ADJUST_RESIZE | SOFT_INPUT_STATE_ALWAYS_VISIBLE;
     shield.setOnApplyWindowInsetsListener(
         (v, insets) -> {
+          int oldTop = topInset, oldBottom = bottomInset;
           int bottom = insets.getSystemWindowInsetBottom();
+          topInset = insets.getSystemWindowInsetTop();
+          bottomInset = bottom;
           if (Build.VERSION.SDK_INT >= 30) {
             int inset = insets.getInsets(WindowInsets.Type.ime()).bottom;
+            bottomInset = Math.max(inset, insets.getInsets(WindowInsets.Type.systemBars()).bottom);
             int already = Math.max(0, size().y - v.getHeight() - insets.getSystemWindowInsetTop());
             bottom = Math.max(0, Math.max(inset, bottom) - already);
           }
           v.setPadding(0, 0, 0, bottom);
+          if (panel != null && panel.isQuick() && (oldTop != topInset || oldBottom != bottomInset))
+            v.requestLayout();
           return insets;
         });
     try {
@@ -288,19 +323,55 @@ public final class BubbleService extends Service {
 
   private PictureDrag dragSession;
 
-  boolean drag(ImageView image, Sticker item) {
-    if (shield != null) {
-      if (dragSession != null && dragSession.active()) return true;
+  void tap(ImageView source, Sticker s, float y) {
+    if (shield == null
+        || panel == null
+        || !panel.isQuick()
+        || !panel.isShown()
+        || !source.isAttachedToWindow()
+        || !source.hasWindowFocus()
+        || !s.uri.toString().equals(source.getTag())) return;
+    Rect visible = new Rect();
+    shield.getWindowVisibleDisplayFrame(visible);
+    int height = size().y;
+    int[] origin = new int[2];
+    shield.getLocationOnScreen(origin);
+    int limit = origin[1] + shield.getHeight() - shield.getPaddingBottom();
+    if (!visible.isEmpty()) limit = Math.min(limit, visible.bottom);
+    TapArea area = chatBounds(height, limit);
+    if (!area.contains(y)) {
       getSystemService(InputMethodManager.class)
           .hideSoftInputFromWindow(shield.getWindowToken(), 0);
+      ui.toast("此处靠近聊天栏，收起键盘后再试");
+      return;
+    }
+    beginDrag(source, s, true);
+  }
+
+  boolean drag(ImageView image, Sticker item) {
+    return beginDrag(image, item, false);
+  }
+
+  private boolean beginDrag(ImageView image, Sticker item, boolean quick) {
+    if (shield != null) {
+      if (dragSession != null && dragSession.active()) return true;
+      // In quick mode avoid a binder round trip before transferring the live pointer.
+      if (!quick)
+        getSystemService(InputMethodManager.class)
+            .hideSoftInputFromWindow(shield.getWindowToken(), 0);
       dragSession =
           new PictureDrag(
               ui,
               shield,
               wm,
+              quick,
               this::collapse,
               () -> {
-                if (shield != null && shield.getChildCount() == 1) preview(item);
+                if (shield == null) return;
+                if (quick) {
+                  // Never replay failed drops, change the clipboard or open the contact picker.
+                  if (panel != null) panel.refresh();
+                } else if (shield.getChildCount() == 1) preview(item);
               });
       dragSession.start(image, item);
     }

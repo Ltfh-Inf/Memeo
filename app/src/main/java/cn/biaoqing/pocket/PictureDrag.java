@@ -16,11 +16,19 @@ final class PictureDrag {
   private final WindowManager wm;
   private final Runnable accepted, rejected;
   private final WindowManager.LayoutParams prior = new WindowManager.LayoutParams();
-  private final Runnable timeout = () -> end(false);
+  private final boolean quick;
+  private final Runnable timeout = () -> end(false, true);
   private boolean dragging;
   private final Object token = new Object();
 
-  PictureDrag(Ui ui, FrameLayout window, WindowManager wm, Runnable accepted, Runnable rejected) {
+  PictureDrag(
+      Ui ui,
+      FrameLayout window,
+      WindowManager wm,
+      boolean quick,
+      Runnable accepted,
+      Runnable rejected) {
+    this.quick = quick;
     this.window = window;
     this.wm = wm;
     this.accepted = accepted;
@@ -97,17 +105,21 @@ final class PictureDrag {
         WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
             | WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE;
     wm.updateViewLayout(window, lp);
-    window.postDelayed(timeout, 20000L);
+    window.postDelayed(timeout, quick ? 4200L : 20000L);
   }
 
   private void end(boolean result) {
+    end(result, false);
+  }
+
+  private void end(boolean result, boolean timedOut) {
     if (!dragging) return;
     cancel();
     if (!window.isAttachedToWindow()) return;
     if (result) accepted.run();
     else {
       wm.updateViewLayout(window, prior);
-      ui.toast("目标未接收图片");
+      ui.toast(timedOut ? "未收到拖放结果，请先检查聊天记录" : quick ? "未接收，请按到面板消失再松手" : "目标未接收图片");
       rejected.run();
     }
   }

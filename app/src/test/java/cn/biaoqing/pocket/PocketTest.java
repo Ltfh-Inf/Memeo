@@ -386,6 +386,175 @@ public class PocketTest {
   }
 
   @Test
+  public void conversationAreaExcludesBothBarsAndKeyboard() {
+    TapArea full = new TapArea(1920, 76, 48, 1920, 2.25f);
+    assertFalse(full.contains(189));
+    assertFalse(full.contains(194));
+    assertFalse(full.contains(1766));
+    assertFalse(full.contains(1900));
+    assertTrue(full.contains(700));
+    assertTrue(full.contains(1500));
+    TapArea ime = new TapArea(1920, 76, 790, 1920, 2.25f);
+    assertTrue(ime.contains(710));
+    assertFalse(ime.contains(1040));
+    assertFalse(ime.contains(1420));
+    TapArea resized = new TapArea(1920, 76, 0, 1130, 2.25f);
+    assertEquals(ime.bottom, resized.bottom);
+  }
+
+  // Robolectric does not focus service overlays on attach as the window manager normally does.
+  private void focusOverlay(View v) {
+    Object root = org.robolectric.util.ReflectionHelpers.callInstanceMethod(v, "getViewRootImpl");
+    org.robolectric.shadows.ShadowViewRootImpl shadow =
+        org.robolectric.shadow.api.Shadow.extract(root);
+    shadow.callWindowFocusChanged(true);
+    Shadows.shadowOf(Looper.getMainLooper()).idleFor(50, TimeUnit.MILLISECONDS);
+    assertTrue(v.hasWindowFocus());
+  }
+
+  private void touchDownAt(SearchPanel panel, View inside) {
+    int[] target = new int[2], parent = new int[2];
+    inside.getLocationOnScreen(target);
+    panel.getLocationOnScreen(parent);
+    long now = SystemClock.uptimeMillis();
+    MotionEvent e =
+        MotionEvent.obtain(
+            now,
+            now,
+            MotionEvent.ACTION_DOWN,
+            target[0] + inside.getWidth() / 2f,
+            target[1] + inside.getHeight() / 2f,
+            0);
+    e.offsetLocation(-parent[0], -parent[1]);
+    panel.dispatchTouchEvent(e);
+    e.recycle();
+  }
+
+  @Test
+  public void quickStartsDuringDownWithoutShareOrClipboard() throws Exception {
+    try (Incoming img = image()) {
+      db.save(img, "猫");
+    }
+    ClipboardManager cm = app.getSystemService(ClipboardManager.class);
+    cm.setPrimaryClip(ClipData.newPlainText("before", "unchanged"));
+    ShadowSettings.setCanDrawOverlays(true);
+    var helper = Robolectric.buildService(BubbleService.class).create();
+    BubbleService host = helper.get();
+    host.onStartCommand(new Intent(), 0, 0);
+    host.expand();
+    SearchPanel panel = org.robolectric.util.ReflectionHelpers.getField(host, "panel");
+    waitFor(() -> panel.grid.getCount() == 1);
+    assertFalse(panel.isQuick());
+    find(panel, TextView.class, "点发").performClick();
+    TapPage page = find(panel, TapPage.class, null);
+    waitFor(() -> page.isShown() && page.getHeight() > 0 && thumbnail(page));
+    focusOverlay(panel);
+    ImageView photo = find(page, ImageView.class, null);
+    assertTrue(panel.isQuick());
+    assertTrue(host.quickMode);
+    assertFalse(panel.grid.isShown());
+    assertTrue(photo.isAttachedToWindow());
+    assertTrue(photo.hasWindowFocus());
+    touchDownAt(panel, photo);
+    PictureDrag drag = org.robolectric.util.ReflectionHelpers.getField(host, "dragSession");
+    assertNotNull(drag);
+    Shadows.shadowOf(Looper.getMainLooper()).idleFor(21, TimeUnit.SECONDS);
+    assertFalse(drag.active());
+    assertEquals("unchanged", cm.getPrimaryClip().getItemAt(0).getText());
+    assertNull(Shadows.shadowOf((Application) app).getNextStartedActivity());
+    assertEquals(1, album.rows.size());
+    find(panel, TextView.class, "收起").performClick();
+    host.expand();
+    SearchPanel next = org.robolectric.util.ReflectionHelpers.getField(host, "panel");
+    assertTrue(next.isQuick());
+    find(next, TextView.class, "复制").performClick();
+    assertFalse(host.quickMode);
+    helper.destroy();
+  }
+
+  @Test
+  public void quickCellsAvoidInputAreaOnImeResize() throws Exception {
+    try (Incoming img = image()) {
+      db.save(img, "猫");
+    }
+    ShadowSettings.setCanDrawOverlays(true);
+    var helper = Robolectric.buildService(BubbleService.class).create();
+    BubbleService host = helper.get();
+    host.onStartCommand(new Intent(), 0, 0);
+    host.expand();
+    SearchPanel panel = org.robolectric.util.ReflectionHelpers.getField(host, "panel");
+    find(panel, TextView.class, "点发").performClick();
+    TapPage page = find(panel, TapPage.class, null);
+    waitFor(() -> page.isShown() && page.getHeight() > 0 && thumbnail(page));
+    focusOverlay(panel);
+    View window = panel.getRootView();
+    int height =
+        host.getSystemService(WindowManager.class).getCurrentWindowMetrics().getBounds().height();
+    float density = app.getResources().getDisplayMetrics().density;
+    for (int percent : new int[] {0, 40, 54, 0}) {
+      int bottom = height * percent / 100;
+      WindowInsets inset =
+          new WindowInsets.Builder()
+              .setInsets(WindowInsets.Type.ime(), Insets.of(0, 0, 0, bottom))
+              .setVisible(WindowInsets.Type.ime(), bottom > 0)
+              .setInsets(
+                  WindowInsets.Type.statusBars(), Insets.of(0, Math.round(30 * density), 0, 0))
+              .build();
+      window.dispatchApplyWindowInsets(inset);
+      Shadows.shadowOf(Looper.getMainLooper()).idleFor(150, TimeUnit.MILLISECONDS);
+      TapArea allowed = new TapArea(height, Math.round(30 * density), bottom, height, density);
+      for (int row : new int[] {0, 2}) {
+        View group = page.getChildAt(row);
+        if (!group.isShown()) continue;
+        int[] point = new int[2];
+        group.getLocationOnScreen(point);
+        String details =
+            "keyboard="
+                + bottom
+                + " row="
+                + row
+                + " y="
+                + point[1]
+                + " size="
+                + group.getHeight()
+                + " allowed="
+                + allowed.top
+                + ".."
+                + allowed.bottom;
+        assertTrue(details, group.getHeight() >= 40 * density);
+        assertTrue(details, allowed.contains(point[1]));
+        assertTrue(details, allowed.contains(point[1] + group.getHeight() - 1));
+      }
+    }
+    helper.destroy();
+  }
+
+  @Test
+  public void quickNeverHandsOffAStaleImage() throws Exception {
+    try (Incoming img = image()) {
+      db.save(img, "猫");
+    }
+    ShadowSettings.setCanDrawOverlays(true);
+    var helper = Robolectric.buildService(BubbleService.class).create();
+    BubbleService host = helper.get();
+    host.onStartCommand(new Intent(), 0, 0);
+    host.expand();
+    SearchPanel panel = org.robolectric.util.ReflectionHelpers.getField(host, "panel");
+    find(panel, TextView.class, "点发").performClick();
+    TapPage page = find(panel, TapPage.class, null);
+    waitFor(() -> page.isShown() && page.getHeight() > 0 && thumbnail(page));
+    focusOverlay(panel);
+    ImageView photo = find(page, ImageView.class, null);
+    host.tap(photo, db.list().get(0), 1);
+    assertNull(org.robolectric.util.ReflectionHelpers.getField(host, "dragSession"));
+    page.markStale();
+    touchDownAt(panel, photo);
+    assertNull(org.robolectric.util.ReflectionHelpers.getField(host, "dragSession"));
+    assertNull(Shadows.shadowOf((Application) app).getNextStartedActivity());
+    helper.destroy();
+  }
+
+  @Test
   public void floatingSearch() throws Exception {
     try (Incoming image = image()) {
       db.save(image, "爱莉希雅 猫猫");
@@ -446,6 +615,28 @@ public class PocketTest {
     overlay.query.setSelection(overlay.query.length());
     Shadows.shadowOf(Looper.getMainLooper()).idleFor(150, TimeUnit.MILLISECONDS);
     screenshot(overlay, "floating");
+    find(overlay, TextView.class, "点发").performClick();
+    TapPage quick = find(overlay, TapPage.class, null);
+    waitFor(() -> quick.isShown() && quick.getHeight() > 0 && thumbnail(quick));
+    waitFor(() -> thumbnail(((ViewGroup) quick.getChildAt(2)).getChildAt(4)));
+    screenshot(overlay, "quick");
+    ImageView first = find(quick, ImageView.class, null);
+    Object original = first.getTag();
+    TextView next = find(quick, TextView.class, "下一页");
+    TextView prev = find(quick, TextView.class, "上一页");
+    assertTrue(next.isEnabled());
+    assertFalse(prev.isEnabled());
+    next.performClick();
+    assertNotEquals(original, first.getTag());
+    assertFalse(next.isEnabled());
+    assertTrue(prev.isEnabled());
+    overlay.query.setText("粉发 点头");
+    assertFalse(prev.isEnabled());
+    assertFalse(next.isEnabled());
+    assertEquals(Tags.filter(db.list(), "粉发 点头").get(0).uri.toString(), first.getTag());
+    overlay.query.setText("no-match-here");
+    assertFalse(quick.isShown());
+    assertTrue(overlay.empty.isShown());
     helper.destroy();
     try (var controller = Robolectric.buildActivity(MainActivity.class).setup().visible()) {
       MainActivity a = controller.get();
