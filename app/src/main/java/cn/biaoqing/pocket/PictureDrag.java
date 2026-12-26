@@ -10,6 +10,8 @@ import android.widget.ImageView;
 /** A single drag initiated by the user's active pointer. All callbacks run on the UI thread. */
 final class PictureDrag {
   static final int GRANTS = View.DRAG_FLAG_GLOBAL | View.DRAG_FLAG_GLOBAL_URI_READ;
+  private static final long DRAG_TIMEOUT_MS = 4200L;
+  private static final long CANCEL_HOVER_TIMEOUT_MS = 30000L;
 
   static ClipData clipFor(Sticker item) {
     // Use the original MediaStore URI for every format. Do not query the album mid-gesture.
@@ -44,12 +46,14 @@ final class PictureDrag {
   private final FrameLayout window;
   private final WindowManager wm;
   private final Runnable accepted;
-  private final Feedback rejected;
+  private final Feedback restored;
   private final WindowManager.LayoutParams prior = new WindowManager.LayoutParams();
 
   private final Object token = new Object();
   private final Start platform;
   private Phase phase = Phase.NEW;
+  private CancelBar cancelBar;
+  private boolean droppedHere, ended;
   private ImageView source;
   private Sticker item;
   private boolean hidden;
@@ -62,8 +66,8 @@ final class PictureDrag {
         return true;
       };
 
-  PictureDrag(Ui ui, FrameLayout window, WindowManager wm, Runnable accepted, Feedback rejected) {
-    this(ui, window, wm, accepted, rejected, window::startDragAndDrop);
+  PictureDrag(Ui ui, FrameLayout window, WindowManager wm, Runnable accepted, Feedback restored) {
+    this(ui, window, wm, accepted, restored, window::startDragAndDrop);
   }
 
   PictureDrag(
@@ -71,13 +75,13 @@ final class PictureDrag {
       FrameLayout window,
       WindowManager wm,
       Runnable accepted,
-      Feedback rejected,
+      Feedback restored,
       Start platform) {
     this.window = window;
 
     this.wm = wm;
     this.accepted = accepted;
-    this.rejected = rejected;
+    this.restored = restored;
     this.platform = platform;
     this.ui = ui;
   }
@@ -96,6 +100,12 @@ final class PictureDrag {
     // Allow a layout pass to publish the non-touchable window before transferring this
     // same pointer. No event is created. Early release, rotation, or a second finger cancels.
     try {
+      // The source becomes non-touchable. Give the bottom strip its own window before
+      // starting the global drag so it can participate alongside the chat window.
+      CancelBar bar = new CancelBar(ui.c);
+      bar.setOnDragListener(this::onBarDrag);
+      wm.addView(bar, bar.params());
+      cancelBar = bar;
       observer = window.getViewTreeObserver();
       observer.addOnPreDrawListener(beforeDraw);
       hideSource();
@@ -135,6 +145,44 @@ final class PictureDrag {
     observer = null;
   }
 
+  private boolean onBarDrag(View view, DragEvent event) {
+    if (view != cancelBar || (phase != Phase.STARTING && phase != Phase.DRAGGING)) return false;
+    // The second window does not share the source ViewRoot's local-state token.
+    switch (event.getAction()) {
+      case DragEvent.ACTION_DRAG_STARTED:
+        return event.getClipDescription() != null
+            && event.getClipDescription().hasMimeType(item.mime);
+      case DragEvent.ACTION_DRAG_ENTERED:
+      case DragEvent.ACTION_DRAG_LOCATION:
+        if (!cancelBar.hovering()) {
+          window.removeCallbacks(timeout);
+          window.postDelayed(timeout, CANCEL_HOVER_TIMEOUT_MS);
+        }
+        cancelBar.hover(true);
+        return true;
+      case DragEvent.ACTION_DRAG_EXITED:
+        cancelBar.hover(false);
+        window.removeCallbacks(timeout);
+        window.postDelayed(timeout, DRAG_TIMEOUT_MS);
+        return true;
+      case DragEvent.ACTION_DROP:
+        ClipData data = event.getClipData();
+        if (data == null
+            || data.getItemCount() != 1
+            || !item.uri.equals(data.getItemAt(0).getUri())) return false;
+        // Consume the drop without reading or forwarding the URI. Returning true also
+        // reports success to the source, so mark cancellation before the end event.
+        droppedHere = true;
+        window.removeCallbacks(timeout);
+        window.post(() -> finish(false, null));
+        return true;
+      case DragEvent.ACTION_DRAG_ENDED:
+        return true;
+      default:
+        return false;
+    }
+  }
+
   private void launch() {
     if (phase != Phase.PREPARING) return;
     removePreparation();
@@ -157,6 +205,8 @@ final class PictureDrag {
           if (event.getLocalState() != token) return false;
           if (event.getAction() == DragEvent.ACTION_DRAG_STARTED) return true;
           if (event.getAction() == DragEvent.ACTION_DRAG_ENDED) {
+            ended = true;
+            window.removeCallbacks(timeout);
             boolean result = event.getResult();
             window.post(() -> finish(result, "未接收，试着轻滑一点"));
             return true;
@@ -191,7 +241,7 @@ final class PictureDrag {
       if (platform.launch(content, shadow, token, GRANTS)) {
         if (phase != Phase.STARTING) return;
         phase = Phase.DRAGGING;
-        window.postDelayed(timeout, 4200L);
+        window.postDelayed(timeout, DRAG_TIMEOUT_MS);
         return;
       }
     } catch (RuntimeException e) {
@@ -218,7 +268,7 @@ final class PictureDrag {
     if (!active()) return;
     cancel();
     if (!window.isAttachedToWindow()) return;
-    if (success) accepted.run();
+    if (success && !droppedHere) accepted.run();
     else {
       if (hidden) {
         try {
@@ -227,15 +277,35 @@ final class PictureDrag {
           return;
         }
       }
-      rejected.show(message);
+      if (droppedHere) {
+        restored.show(null);
+        ui.toast("已取消发送");
+      } else restored.show(message);
     }
   }
 
   void cancel() {
+    boolean abort = phase == Phase.DRAGGING && !ended && !droppedHere;
     phase = Phase.FINISHED;
     removePreparation();
     window.removeCallbacks(timeout);
     window.setOnDragListener(null);
+    if (abort && window.isAttachedToWindow()) {
+      try {
+        window.cancelDragAndDrop();
+      } catch (RuntimeException alreadyEnded) {
+        // The platform can have already released the drag token.
+      }
+    }
+    if (cancelBar != null) {
+      cancelBar.setOnDragListener(null);
+      try {
+        wm.removeViewImmediate(cancelBar);
+      } catch (IllegalArgumentException alreadyRemoved) {
+        // The window manager may have detached it on display removal.
+      }
+      cancelBar = null;
+    }
     source = null;
     item = null;
   }

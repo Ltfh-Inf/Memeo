@@ -21,6 +21,7 @@ import org.junit.runner.RunWith;
 import org.robolectric.*;
 import org.robolectric.annotation.*;
 import org.robolectric.shadows.ShadowSettings;
+import org.robolectric.util.ReflectionHelpers;
 
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 33, qualifiers = "zh-rCN-w393dp-h850dp-xhdpi")
@@ -528,7 +529,10 @@ public class PocketTest {
     final Sticker sticker;
     final PictureDrag drag;
     final int oldFlags;
-    int launches;
+    int launches, accepted;
+    boolean allowAcceptance;
+    Object token;
+    ClipData payload;
     boolean transparentAtLaunch;
     String error;
     boolean started;
@@ -555,12 +559,17 @@ public class PocketTest {
               new Ui(host),
               window,
               host.getSystemService(WindowManager.class),
-              () -> fail("No recipient in the test fixture"),
+              () -> {
+                assertTrue("Cancel must not count as an external drop", allowAcceptance);
+                accepted++;
+              },
               message -> {
                 error = message;
                 panel.tapHint(message);
               },
               (clip, shadow, token, flags) -> {
+                this.token = token;
+                payload = clip;
                 assertEquals(sticker.uri, clip.getItemAt(0).getUri());
                 assertEquals(PictureDrag.GRANTS, flags);
                 transparentAtLaunch =
@@ -584,6 +593,7 @@ public class PocketTest {
 
     void checkRestored() {
       assertFalse(drag.active());
+      assertNull(ReflectionHelpers.getField(drag, "cancelBar"));
       assertEquals(oldFlags, layout().flags);
       assertEquals(1f, layout().alpha, 0f);
       assertNull(Shadows.shadowOf((Application) app).getNextStartedActivity());
@@ -592,6 +602,162 @@ public class PocketTest {
     public void close() {
       drag.cancel();
       helper.destroy();
+    }
+  }
+
+  // Simulate the two ViewRoots. The bottom window sees the MIME type and the drop
+  // payload, but only the original window receives the local token.
+  private boolean dragEvent(View target, int action, Object local, ClipData data, boolean result) {
+    DragEvent event = ReflectionHelpers.callStaticMethod(DragEvent.class, "obtain");
+    ReflectionHelpers.setField(event, "mAction", action);
+    ReflectionHelpers.setField(event, "mLocalState", local);
+    ReflectionHelpers.setField(event, "mDragResult", result);
+    ReflectionHelpers.setField(event, "mX", target.getWidth() / 2f);
+    ReflectionHelpers.setField(event, "mY", target.getHeight() / 2f);
+    if (data != null) {
+      ReflectionHelpers.setField(event, "mClipDescription", data.getDescription());
+      if (action == DragEvent.ACTION_DROP) ReflectionHelpers.setField(event, "mClipData", data);
+    }
+    if (action == DragEvent.ACTION_DRAG_EXITED) {
+      // Crossing a window boundary clears drag focus through ViewRootImpl. A ViewGroup's
+      // dispatchDragEvent alone does not route the top-level exit to the focused listener.
+      Object root = ReflectionHelpers.callInstanceMethod(target, "getViewRootImpl");
+      ReflectionHelpers.callInstanceMethod(
+          root, "handleDragEvent", ReflectionHelpers.ClassParameter.from(DragEvent.class, event));
+      return true;
+    }
+    return target.dispatchDragEvent(event);
+  }
+
+  private CancelBar startWithBar(DragCase t) throws Exception {
+    return startWithBar(t, t.photo);
+  }
+
+  private CancelBar startWithBar(DragCase t, ImageView source) throws Exception {
+    t.started = true;
+    ReflectionHelpers.setField(t.host, "dragSession", t.drag);
+    t.drag.start(source, t.sticker);
+    t.input(MotionEvent.ACTION_MOVE);
+    CancelBar bar = ReflectionHelpers.getField(t.drag, "cancelBar");
+    assertNotNull(bar);
+    waitFor(() -> bar.isAttachedToWindow() && bar.getWidth() > 0);
+    assertTrue(t.drag.active());
+    assertTrue(t.transparentAtLaunch);
+    assertTrue(dragEvent(t.window, DragEvent.ACTION_DRAG_STARTED, t.token, t.payload, false));
+    assertTrue(dragEvent(bar, DragEvent.ACTION_DRAG_STARTED, null, t.payload, false));
+    return bar;
+  }
+
+  @Test
+  public void droppingInInputStripRestoresPreviousResultsWithoutSending() throws Exception {
+    try (DragCase t = new DragCase()) {
+      t.panel.query.setText("猫");
+      waitFor(() -> thumbnail(t.panel.grid));
+      CancelBar bar = startWithBar(t);
+      WindowManager.LayoutParams params = (WindowManager.LayoutParams) bar.getLayoutParams();
+      assertEquals(Gravity.BOTTOM, params.gravity & Gravity.VERTICAL_GRAVITY_MASK);
+      assertEquals(WindowManager.LayoutParams.MATCH_PARENT, params.width);
+      assertEquals(0, params.flags & WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE);
+      assertTrue((params.flags & WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE) != 0);
+      assertTrue(bar.getHeight() < t.window.getHeight() / 6);
+      assertNotNull(find(bar, TextView.class, "拖到这里取消发送"));
+      screenshot(bar, "cancel-bar");
+      dragEvent(bar, DragEvent.ACTION_DRAG_LOCATION, null, null, false);
+      Shadows.shadowOf(Looper.getMainLooper()).idleFor(60, TimeUnit.MILLISECONDS);
+      assertTrue(bar.hovering());
+      assertNotNull(find(bar, TextView.class, "松手取消发送"));
+      screenshot(bar, "cancel-hover");
+      Shadows.shadowOf(Looper.getMainLooper()).idleFor(5, TimeUnit.SECONDS);
+      assertTrue(t.drag.active());
+      assertTrue(dragEvent(bar, DragEvent.ACTION_DROP, null, t.payload, false));
+      dragEvent(t.window, DragEvent.ACTION_DRAG_ENDED, t.token, null, true);
+      dragEvent(bar, DragEvent.ACTION_DRAG_ENDED, null, null, true);
+      Shadows.shadowOf(Looper.getMainLooper()).idleFor(100, TimeUnit.MILLISECONDS);
+      t.checkRestored();
+      assertFalse(bar.isAttachedToWindow());
+      assertNull(t.error);
+      assertTrue(t.panel.isShown());
+      assertEquals("猫", t.panel.query.getText().toString());
+      assertEquals(1, t.launches);
+      assertEquals(0, t.accepted);
+      assertEquals(0, db.byUsage().get(0).uses);
+    }
+  }
+
+  @Test
+  public void localCancellationKeepsSecondPageEvenIfSourceEndIsDelayed() throws Exception {
+    try (DragCase t = new DragCase()) {
+      addBatch(18);
+      StickerGrid grid = t.panel.grid;
+      t.panel.query.setText("猫");
+      t.panel.refresh();
+      waitFor(() -> grid.pager.isShown() && allLoaded(grid, 12));
+      find(t.panel, TextView.class, "下一页").performClick();
+      waitFor(() -> allLoaded(grid, 7));
+      long pageStart = grid.getItemIdAtPosition(0);
+      ImageView source = find(grid.getChildAt(6), ImageView.class, null);
+      assertEquals(t.sticker.uri.toString(), source.getTag());
+      CancelBar bar = startWithBar(t, source);
+      // A fast drop can arrive without any prior hover notification.
+      assertTrue(dragEvent(bar, DragEvent.ACTION_DROP, null, t.payload, false));
+      Shadows.shadowOf(Looper.getMainLooper()).idleFor(200, TimeUnit.MILLISECONDS);
+      t.checkRestored();
+      assertFalse(bar.isAttachedToWindow());
+      assertEquals(0, t.accepted);
+      assertEquals("猫", t.panel.query.getText().toString());
+      assertEquals(pageStart, grid.getItemIdAtPosition(0));
+      assertTrue(find(t.panel, TextView.class, "2 / 2").isShown());
+    }
+  }
+
+  @Test
+  public void leavingCancelBarAllowsAnOrdinaryExternalDropOnce() throws Exception {
+    try (DragCase t = new DragCase()) {
+      t.allowAcceptance = true;
+      CancelBar bar = startWithBar(t);
+      dragEvent(bar, DragEvent.ACTION_DRAG_LOCATION, null, null, false);
+      assertTrue(bar.hovering());
+      dragEvent(bar, DragEvent.ACTION_DRAG_EXITED, null, null, false);
+      assertFalse(bar.hovering());
+      assertNotNull(find(bar, TextView.class, "拖到这里取消发送"));
+      dragEvent(bar, DragEvent.ACTION_DRAG_ENDED, null, null, true);
+      dragEvent(t.window, DragEvent.ACTION_DRAG_ENDED, t.token, null, true);
+      Shadows.shadowOf(Looper.getMainLooper()).idleFor(200, TimeUnit.MILLISECONDS);
+      assertEquals(1, t.accepted);
+      assertEquals(1, t.launches);
+      assertFalse(bar.isAttachedToWindow());
+      assertFalse(t.drag.active());
+    }
+  }
+
+  @Test
+  public void onlyTheCurrentStickerCanCompleteLocalCancellation() throws Exception {
+    try (DragCase t = new DragCase()) {
+      CancelBar bar = startWithBar(t);
+      ClipData other =
+          new ClipData(
+              "other",
+              new String[] {"image/png"},
+              new ClipData.Item(ContentUris.withAppendedId(Catalog.ALBUM, 999)));
+      assertFalse(dragEvent(bar, DragEvent.ACTION_DROP, null, other, false));
+      assertTrue(t.drag.active());
+      dragEvent(t.window, DragEvent.ACTION_DRAG_ENDED, t.token, null, false);
+      Shadows.shadowOf(Looper.getMainLooper()).idleFor(100, TimeUnit.MILLISECONDS);
+      t.checkRestored();
+      assertFalse(bar.isAttachedToWindow());
+      assertNotNull(t.error);
+    }
+  }
+
+  @Test
+  public void homeRemovesCancelBarDuringDrag() throws Exception {
+    try (DragCase t = new DragCase()) {
+      CancelBar bar = startWithBar(t);
+      deliverSystemEvent(t.host, new Intent(Intent.ACTION_CLOSE_SYSTEM_DIALOGS));
+      assertFalse(bar.isAttachedToWindow());
+      assertFalse(t.window.isAttachedToWindow());
+      assertFalse(t.drag.active());
+      assertEquals(0, t.accepted);
     }
   }
 
@@ -761,10 +927,13 @@ public class PocketTest {
   public void releaseBeforeFrameNeverLaunchesLater() throws Exception {
     try (DragCase t = new DragCase()) {
       t.drag.start(t.photo, t.sticker);
+      CancelBar bar = ReflectionHelpers.getField(t.drag, "cancelBar");
+      assertNotNull(bar);
       t.input(MotionEvent.ACTION_UP);
       assertTrue(t.error.contains("松手过早"));
       Shadows.shadowOf(Looper.getMainLooper()).idleFor(200, TimeUnit.MILLISECONDS);
       assertEquals(0, t.launches);
+      assertFalse(bar.isAttachedToWindow());
       t.checkRestored();
     }
   }
