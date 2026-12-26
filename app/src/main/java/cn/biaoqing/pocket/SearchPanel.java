@@ -259,7 +259,8 @@ final class SearchPanel extends LinearLayout {
   private void buildTags(List<String> words) {
     chips.removeAllViews();
     strip.setVisibility(words.isEmpty() ? GONE : VISIBLE);
-    for (String word : words.subList(0, Math.min(words.size(), 18))) {
+    int tagLimit = compact ? 9 : 18;
+    for (String word : words.subList(0, Math.min(words.size(), tagLimit))) {
       TextView chip =
           ui.chip(
               word,

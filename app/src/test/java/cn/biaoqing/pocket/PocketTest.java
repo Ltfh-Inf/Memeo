@@ -233,6 +233,40 @@ public class PocketTest {
   }
 
   @Test
+  public void floatingTagsShowTopNineWithoutLimitingSearchOrHome() throws Exception {
+    addBatch(20);
+    db.getWritableDatabase().execSQL("UPDATE tagged SET tags='表情' || id || '号', uses=21-id");
+    try (FloatingIcon icon = new FloatingIcon()) {
+      icon.view.performClick();
+      SearchPanel panel = ReflectionHelpers.getField(icon.host, "panel");
+      waitFor(() -> panel.grid.getCount() == 9);
+      assertEquals(
+          Arrays.asList("表情1号", "表情2号", "表情3号", "表情4号", "表情5号", "表情6号", "表情7号", "表情8号", "表情9号"),
+          tagLabels(panel));
+      find(panel.chips, TextView.class, "表情9号").performClick();
+      assertEquals(9L, panel.grid.getItemIdAtPosition(0));
+      panel.query.setText("表情20号");
+      assertEquals(1, panel.grid.getCount());
+      assertEquals(20L, panel.grid.getItemIdAtPosition(0));
+    }
+    try (var controller = Robolectric.buildActivity(MainActivity.class).setup().visible()) {
+      SearchPanel home =
+          find(controller.get().findViewById(android.R.id.content), SearchPanel.class, null);
+      waitFor(() -> home.grid.getCount() == 20);
+      assertEquals(18, tagLabels(home).size());
+    }
+  }
+
+  private List<String> tagLabels(SearchPanel panel) {
+    List<String> labels = new ArrayList<>();
+    for (int i = 0; i < panel.chips.getChildCount(); i++) {
+      View child = panel.chips.getChildAt(i);
+      if (child instanceof TextView chip) labels.add(chip.getText().toString());
+    }
+    return labels;
+  }
+
+  @Test
   public void descriptionOnlyFromShareAndEditWithDraftRestore() throws Exception {
     ContentValues values = new ContentValues();
     values.put("mime_type", "image/png");
