@@ -67,16 +67,30 @@ public final class AlbumDouble extends ContentProvider {
 
   @Override
   public Cursor query(Uri uri, String[] projection, String where, String[] args, String sort) {
-    if (args == null || args.length == 0 || !where.contains("_id"))
+    if (!Catalog.ALBUM.equals(uri)) {
+      if (!Catalog.ALBUM.equals(ContentUris.removeId(uri)))
+        throw new AssertionError("Unexpected URI");
+      args = new String[] {String.valueOf(ContentUris.parseId(uri))};
+    } else if (args == null || args.length == 0 || where == null || !where.contains("_id")) {
       throw new AssertionError("Unbounded media read");
+    }
+    if (projection == null)
+      projection = new String[] {"_id", "_display_name", "mime_type", "_size"};
     MatrixCursor cursor = new MatrixCursor(projection);
     for (String arg : args) {
       long id = Long.parseLong(arg);
       ContentValues row = rows.get(id);
-      if (row != null
-          && !Integer.valueOf(1).equals(row.getAsInteger("is_pending"))
-          && !Integer.valueOf(1).equals(row.getAsInteger("is_trashed")))
-        cursor.addRow(new Object[] {id});
+      if (row == null
+          || Integer.valueOf(1).equals(row.getAsInteger("is_pending"))
+          || Integer.valueOf(1).equals(row.getAsInteger("is_trashed"))) continue;
+      Object[] values = new Object[projection.length];
+      for (int i = 0; i < projection.length; i++) {
+        String col = projection[i];
+        if ("_id".equals(col)) values[i] = id;
+        else if ("_size".equals(col)) values[i] = file(id).length();
+        else values[i] = row.get(col);
+      }
+      cursor.addRow(values);
     }
     return cursor;
   }

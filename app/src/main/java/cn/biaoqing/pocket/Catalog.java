@@ -73,21 +73,6 @@ final class Catalog extends SQLiteOpenHelper {
     return list(null, true);
   }
 
-  boolean registeredGif(long id, String digest) {
-    try (Cursor c =
-        getReadableDatabase()
-            .query(
-                "tagged",
-                new String[] {"id"},
-                "id=? AND digest=? AND mime='image/gif'",
-                new String[] {Long.toString(id), digest},
-                null,
-                null,
-                null)) {
-      return c.moveToFirst();
-    }
-  }
-
   private List<Sticker> list(String digest, boolean byUsage) {
     List<Sticker> rows = new ArrayList<>();
     try (Cursor c =
@@ -119,12 +104,18 @@ final class Catalog extends SQLiteOpenHelper {
       for (int j = 0; j < ids.length; j++) ids[j] = String.valueOf(id(chunk.get(j).uri));
       String where =
           _ID + " IN (" + String.join(",", Collections.nCopies(ids.length, "?")) + ")" + visible();
-      Set<Long> live = new HashSet<>();
-      try (Cursor c = resolver.query(ALBUM, new String[] {_ID}, where, ids, null)) {
+      Map<Long, String> live = new HashMap<>();
+      try (Cursor c = resolver.query(ALBUM, new String[] {_ID, DISPLAY_NAME}, where, ids, null)) {
         if (c == null) throw new IllegalStateException("无法访问系统相册");
-        while (c.moveToNext()) live.add(c.getLong(0));
+        int name = c.getColumnIndex(DISPLAY_NAME);
+        while (c.moveToNext()) live.put(c.getLong(0), name < 0 ? null : c.getString(name));
       }
-      for (Sticker s : chunk) if (live.contains(id(s.uri))) available.add(s);
+      for (Sticker s : chunk) {
+        long key = id(s.uri);
+        if (!live.containsKey(key)) continue;
+        s.displayName = live.get(key);
+        available.add(s);
+      }
     }
     return available;
   }

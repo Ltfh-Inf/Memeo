@@ -827,19 +827,22 @@ public class PocketTest {
     return data.toByteArray();
   }
 
-  private Uri checkGifDelivery(ClipData clip, byte[] original) throws Exception {
+  private void checkGifDelivery(Sticker expected, ClipData clip, byte[] original) throws Exception {
     assertEquals(1, clip.getItemCount());
     assertEquals("image/gif", clip.getDescription().getMimeType(0));
     Uri uri = clip.getItemAt(0).getUri();
-    assertTrue(uri.getLastPathSegment().endsWith(".gif"));
-    assertEquals(uri.getLastPathSegment(), clip.getDescription().getLabel().toString());
+    assertEquals(expected.uri, uri);
+    assertEquals("media", uri.getAuthority());
+    assertNull(clip.getItemAt(0).getIntent());
+    assertNull(clip.getItemAt(0).getText());
+    String label = clip.getDescription().getLabel().toString();
+    assertTrue(label.endsWith(".gif"));
     ContentResolver resolver = app.getContentResolver();
     assertEquals("image/gif", resolver.getType(uri));
     try (android.database.Cursor meta = resolver.query(uri, null, null, null, null)) {
       assertNotNull(meta);
       assertTrue(meta.moveToFirst());
-      assertEquals(
-          uri.getLastPathSegment(), meta.getString(meta.getColumnIndexOrThrow("_display_name")));
+      assertEquals(label, meta.getString(meta.getColumnIndexOrThrow("_display_name")));
       assertEquals("image/gif", meta.getString(meta.getColumnIndexOrThrow("mime_type")));
       assertEquals(original.length, meta.getLong(meta.getColumnIndexOrThrow("_size")));
     }
@@ -849,14 +852,40 @@ public class PocketTest {
     try (android.content.res.AssetFileDescriptor file =
             resolver.openTypedAssetFileDescriptor(uri, "image/*", null);
         InputStream stream = file.createInputStream()) {
-      assertArrayEquals(original, stream.readAllBytes());
+      byte[] sent = stream.readAllBytes();
+      assertArrayEquals(original, sent);
+      android.graphics.BitmapFactory.Options dimensions =
+          new android.graphics.BitmapFactory.Options();
+      dimensions.inJustDecodeBounds = true;
+      android.graphics.BitmapFactory.decodeByteArray(sent, 0, sent.length, dimensions);
+      assertEquals("image/gif", dimensions.outMimeType);
+      // Logical screen width and height are little-endian in the original GIF header.
+      assertEquals((original[6] & 255) | ((original[7] & 255) << 8), dimensions.outWidth);
+      assertEquals((original[8] & 255) | ((original[9] & 255) << 8), dimensions.outHeight);
     }
-    return uri;
+  }
+
+  @Test
+  public void missingOrChangedAlbumNameDoesNotReplaceGifUri() throws Exception {
+    try (Incoming source = Incoming.read(app, new ByteArrayInputStream(twoFrameGif()))) {
+      db.save(source, "动图", "");
+    }
+    Uri original = db.list().get(0).uri;
+    for (String name : new String[] {null, "图", "表情 123.GIF"}) {
+      album.rows.get(1L).put("_display_name", name);
+      ClipData clip = PictureDrag.clipFor(db.list().get(0));
+      assertEquals(original, clip.getItemAt(0).getUri());
+      assertEquals("image/gif", clip.getDescription().getMimeType(0));
+      assertEquals(
+          "表情 123.GIF".equals(name) ? name : "表情.gif", clip.getDescription().getLabel().toString());
+    }
   }
 
   @Test
   public void gifDragDeliversNamedOriginalAndOnlyGrantsRead() throws Exception {
-    byte[] bytes = twoFrameGif();
+    // An optional local reproduction file can exercise the same test as the tiny fixture.
+    String sample = System.getenv("POCKET_TEST_GIF");
+    byte[] bytes = sample == null ? twoFrameGif() : Files.readAllBytes(new File(sample).toPath());
     try (Incoming source = Incoming.read(app, new ByteArrayInputStream(bytes))) {
       assertEquals("image/gif", source.mime);
       db.save(source, "动图", "");
@@ -888,20 +917,12 @@ public class PocketTest {
     drag.start(photo, gif);
     Shadows.shadowOf(Looper.getMainLooper()).idleFor(90, TimeUnit.MILLISECONDS);
     assertNotNull(received[0]);
-    Uri uri = checkGifDelivery(received[0], bytes);
+    checkGifDelivery(gif, received[0], bytes);
+    if (sample != null) System.out.println("Verified original GIF bytes: " + bytes.length);
     assertEquals(1, album.rows.size());
     assertEquals(gif.uri, db.list().get(0).uri);
     assertFalse(drag.active());
-    var info = app.getPackageManager().resolveContentProvider(uri.getAuthority(), 0);
-    assertNotNull(info);
-    assertFalse(info.exported);
-    assertTrue(info.grantUriPermissions);
-    ContentResolver resolver = app.getContentResolver();
-    assertThrows(FileNotFoundException.class, () -> resolver.openFileDescriptor(uri, "w"));
-    Uri wrong = uri.buildUpon().appendPath("bad.gif").build();
-    assertThrows(FileNotFoundException.class, () -> resolver.openFileDescriptor(wrong, "r"));
-    Uri stale = Uri.parse(uri.toString().replace(gif.digest, "unknown"));
-    assertThrows(FileNotFoundException.class, () -> resolver.openFileDescriptor(stale, "r"));
+    assertNull(app.getPackageManager().resolveContentProvider(app.getPackageName() + ".gifs", 0));
     assertArrayEquals(bytes, Files.readAllBytes(album.file(1).toPath()));
     helper.destroy();
   }
@@ -1462,7 +1483,8 @@ public class PocketTest {
     for (Sticker sticker : db.list()) {
       if (sticker.mime.equals("image/gif")) {
         checkGifDelivery(
-            GifProvider.clip(app, sticker),
+            sticker,
+            PictureDrag.clipFor(sticker),
             Files.readAllBytes(album.file(ContentUris.parseId(sticker.uri)).toPath()));
       }
     }

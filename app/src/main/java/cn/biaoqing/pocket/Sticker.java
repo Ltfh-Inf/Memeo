@@ -6,6 +6,8 @@ final class Sticker {
   final Uri uri;
   final String tags, description, normalized, mime, digest;
   final long uses;
+  // Supplied by the album query before publishing the list to the UI.
+  String displayName;
 
   Sticker(Uri uri, String tags, String description, String mime, String digest, long uses) {
     this.uri = uri;

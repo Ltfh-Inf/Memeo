@@ -11,6 +11,19 @@ import android.widget.ImageView;
 final class PictureDrag {
   static final int GRANTS = View.DRAG_FLAG_GLOBAL | View.DRAG_FLAG_GLOBAL_URI_READ;
 
+  static ClipData clipFor(Sticker item) {
+    // Use the original MediaStore URI for every format. Do not query the album mid-gesture.
+    String label = "表情";
+    if ("image/gif".equals(item.mime)) {
+      String name = item.displayName;
+      label =
+          name != null && name.toLowerCase(java.util.Locale.ROOT).endsWith(".gif")
+              ? name
+              : "表情.gif";
+    }
+    return new ClipData(label, new String[] {item.mime}, new ClipData.Item(item.uri));
+  }
+
   private enum Phase {
     NEW,
     PREPARING,
@@ -174,10 +187,7 @@ final class PictureDrag {
     try {
       // Android may cancel the source's touch stream while transferring it. From this
       // point only the drag result can complete this attempt, never a second launch.
-      ClipData content =
-          "image/gif".equals(item.mime)
-              ? GifProvider.clip(window.getContext(), item)
-              : new ClipData("表情", new String[] {item.mime}, new ClipData.Item(item.uri));
+      ClipData content = clipFor(item);
       if (platform.launch(content, shadow, token, GRANTS)) {
         if (phase != Phase.STARTING) return;
         phase = Phase.DRAGGING;
