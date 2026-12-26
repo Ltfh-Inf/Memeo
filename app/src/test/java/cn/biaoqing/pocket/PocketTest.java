@@ -1815,6 +1815,98 @@ public class PocketTest {
     assertFalse(BubbleService.running);
   }
 
+  @Test
+  public void bottomAddOpensPhotoAndZipPickersAndShowsImportActivity() throws Exception {
+    try (var home = Robolectric.buildActivity(MainActivity.class).setup().visible()) {
+      MainActivity activity = home.get();
+      View root = activity.findViewById(android.R.id.content);
+      ImageButton add = root.findViewById(R.id.add_sticker);
+      View progress = root.findViewById(R.id.import_progress);
+      waitFor(() -> add.isShown() && add.getWidth() > 0);
+      assertNull(find(root, TextView.class, "＋ 保存"));
+      assertEquals(bounds(root).centerX(), bounds(add).centerX(), 1);
+      assertTrue(bounds(add).top > bounds(root).top + root.getHeight() * .75f);
+      assertFalse(progress.isShown());
+      for (int option = 0; option < 2; option++) {
+        touchAt(root, add, MotionEvent.ACTION_DOWN);
+        touchAt(root, add, MotionEvent.ACTION_UP);
+        Shadows.shadowOf(Looper.getMainLooper()).idle();
+        AlertDialog menu = org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog();
+        assertTrue(menu.isShowing());
+        assertEquals(2, menu.getListView().getCount());
+        Shadows.shadowOf(menu).clickOnItem(option);
+        Intent picker = Shadows.shadowOf(activity).getNextStartedActivity();
+        assertEquals(Intent.ACTION_OPEN_DOCUMENT, picker.getAction());
+        assertEquals(option == 0 ? "image/*" : "*/*", picker.getType());
+        menu.dismiss();
+      }
+      app.importing = true;
+      app.changed();
+      waitFor(progress::isShown);
+      assertFalse(add.isEnabled());
+      assertNull(add.getDrawable());
+      app.importing = false;
+      app.changed();
+      waitFor(() -> !progress.isShown() && add.isEnabled());
+      assertNotNull(add.getDrawable());
+    }
+  }
+
+  @Test
+  public void headerSettingsHasBackButtonAndKeepsHelp() throws Exception {
+    try (var home = Robolectric.buildActivity(MainActivity.class).setup().visible()) {
+      MainActivity activity = home.get();
+      View root = activity.findViewById(android.R.id.content);
+      View settings = root.findViewById(R.id.open_settings);
+      waitFor(() -> settings.getWidth() > 0);
+      assertEquals("设置", settings.getContentDescription());
+      assertTrue(bounds(settings).left > bounds(find(root, TextView.class, "?")).left);
+      settings.performClick();
+      Intent intent = Shadows.shadowOf(activity).getNextStartedActivity();
+      assertEquals(SettingsActivity.class.getName(), intent.getComponent().getClassName());
+      assertFalse(app.getPackageManager().getActivityInfo(intent.getComponent(), 0).exported);
+      try (var page = Robolectric.buildActivity(SettingsActivity.class, intent).setup().visible()) {
+        SettingsActivity screen = page.get();
+        View content = screen.findViewById(android.R.id.content);
+        View back = content.findViewById(R.id.settings_back);
+        waitFor(() -> back.getWidth() > 0);
+        assertTrue(find(content, TextView.class, "设置").isShown());
+        TextView message = find(content, TextView.class, "暂无设置项");
+        assertTrue(message.isShown());
+        assertEquals(bounds(content).centerX(), bounds(message).centerX(), 1);
+        assertTrue(
+            find(content, TextView.class, "Memeo  ·  版本 " + BuildConfig.VERSION_NAME).isShown());
+        screenshot(content, "settings");
+        back.performClick();
+        assertTrue(screen.isFinishing());
+      }
+    }
+  }
+
+  @Test
+  @Config(qualifiers = "zh-rCN-w320dp-h568dp-port-mdpi")
+  public void lastRowScrollsAboveTheFloatingButtonOnSmallPhones() throws Exception {
+    addBatch(36);
+    try (var home = Robolectric.buildActivity(MainActivity.class).setup().visible()) {
+      View root = home.get().findViewById(android.R.id.content);
+      GridView grid = find(root, SearchPanel.class, null).grid;
+      View add = root.findViewById(R.id.add_sticker);
+      waitFor(() -> grid.getCount() == 36 && grid.getChildCount() > 0);
+      Rect fixed = bounds(add);
+      // Scroll through the bottom padding even once the last item is visible.
+      for (int n = 0; n < 28 && grid.canScrollList(1); n++) {
+        grid.scrollListBy(65);
+        Shadows.shadowOf(Looper.getMainLooper()).idleFor(20, TimeUnit.MILLISECONDS);
+      }
+      assertEquals(fixed, bounds(add));
+      assertEquals(35, grid.getLastVisiblePosition());
+      View last = grid.getChildAt(grid.getChildCount() - 1);
+      assertTrue(
+          "Last row " + bounds(last) + " vs button " + fixed, bounds(last).bottom <= fixed.top);
+      assertTrue(bounds(grid).contains(bounds(last)));
+    }
+  }
+
   private void addBatch(int size) throws Exception {
     for (int i = 1; i <= size; i++) {
       Uri uri = album.insert(Catalog.ALBUM, new ContentValues());

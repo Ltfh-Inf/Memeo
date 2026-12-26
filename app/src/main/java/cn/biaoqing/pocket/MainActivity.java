@@ -17,7 +17,9 @@ import java.io.InputStream;
 public final class MainActivity extends Screen {
   private static final int PHOTO = 20, PACK = 21;
   private SearchPanel gallery;
-  private TextView toggle, add, state;
+  private TextView toggle, state;
+  private ImageButton add;
+  private ProgressBar importProgress;
   private boolean askingOverlay;
   private final Runnable update = this::status;
 
@@ -37,8 +39,13 @@ public final class MainActivity extends Screen {
     more.setContentDescription("使用说明");
     header.addView(more, ui.dp(44), ui.dp(44));
     ui.gap(header, 7);
-    add = ui.button("＋ 保存", VIOLET, WHITE, v -> menu());
-    header.addView(add);
+    ImageButton settings =
+        ui.iconButton(
+            R.drawable.ic_settings,
+            R.string.settings,
+            v -> startActivity(new Intent(this, SettingsActivity.class)));
+    settings.setId(R.id.open_settings);
+    header.addView(settings, ui.dp(44), ui.dp(44));
     root.addView(header);
     ui.gap(root, 15);
     LinearLayout banner = ui.box(false);
@@ -57,9 +64,37 @@ public final class MainActivity extends Screen {
     ui.gap(root, 16);
     gallery = new SearchPanel(this);
     ui.weight(root, gallery);
-    ui.root(this, root);
+    FrameLayout screen = new FrameLayout(this);
+    screen.addView(root, MATCH_PARENT, MATCH_PARENT);
+    addButton(screen);
+    ui.root(this, screen);
     status();
     if (saved != null) gallery.query.setText(saved.getString("q", ""));
+  }
+
+  private void addButton(FrameLayout screen) {
+    int size = ui.dp(60);
+    int margin = ui.dp(6);
+    // Photos scroll behind the button. At the end the last row can move fully above it.
+    gallery.grid.setClipToPadding(false);
+    gallery.grid.setPadding(0, 0, 0, size + margin + ui.dp(12));
+    add = ui.iconButton(R.drawable.ic_add, R.string.add_sticker, v -> menu());
+    add.setId(R.id.add_sticker);
+    add.setBackgroundResource(R.drawable.add_background);
+    add.setElevation(ui.dp(7));
+    FrameLayout.LayoutParams place =
+        new FrameLayout.LayoutParams(size, size, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+    place.bottomMargin = margin;
+    screen.addView(add, place);
+    importProgress = new ProgressBar(this);
+    importProgress.setId(R.id.import_progress);
+    importProgress.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+    importProgress.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(WHITE));
+    importProgress.setElevation(ui.dp(8));
+    int spinner = ui.dp(26);
+    FrameLayout.LayoutParams center = new FrameLayout.LayoutParams(spinner, spinner, place.gravity);
+    center.bottomMargin = margin + (size - spinner) / 2;
+    screen.addView(importProgress, center);
   }
 
   @Override
@@ -102,7 +137,10 @@ public final class MainActivity extends Screen {
     toggle.setText(BubbleService.running ? "关闭" : "开启");
     toggle.setContentDescription(BubbleService.running ? "关闭悬浮球" : "开启悬浮球");
     add.setEnabled(!pocket.importing);
-    add.setText(pocket.importing ? "导入中" : "＋ 保存");
+    add.setImageResource(pocket.importing ? 0 : R.drawable.ic_add);
+    add.setContentDescription(
+        getString(pocket.importing ? R.string.importing : R.string.add_sticker));
+    importProgress.setVisibility(pocket.importing ? View.VISIBLE : View.GONE);
   }
 
   private void changeBubble() {
@@ -151,7 +189,7 @@ public final class MainActivity extends Screen {
 
   private void menu() {
     new AlertDialog.Builder(this)
-        .setTitle("保存表情")
+        .setTitle(R.string.add_sticker)
         .setItems(
             new String[] {"选图并填写标签或描述", "导入表情包（ZIP）"},
             (d, i) -> {

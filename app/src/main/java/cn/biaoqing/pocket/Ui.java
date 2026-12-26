@@ -141,6 +141,19 @@ final class Ui {
     return img;
   }
 
+  ImageButton iconButton(int image, int label, View.OnClickListener click) {
+    ImageButton button = new ImageButton(c);
+    button.setBackground(
+        new RippleDrawable(
+            android.content.res.ColorStateList.valueOf(0x20000000), round(SOFT, 15), null));
+    button.setPadding(0, 0, 0, 0);
+    button.setImageResource(image);
+    button.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+    button.setContentDescription(c.getString(label));
+    button.setOnClickListener(click);
+    return button;
+  }
+
   HorizontalScrollView strip(LinearLayout row) {
     HorizontalScrollView scroll = new HorizontalScrollView(c);
     scroll.setHorizontalScrollBarEnabled(false);

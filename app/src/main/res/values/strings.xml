@@ -1,5 +1,11 @@
 <resources>
     <string name="app_name" translatable="false">Memeo</string>
+    <string name="settings">设置</string>
+    <string name="settings_empty">暂无设置项</string>
+    <string name="version_label">版本 %1$s</string>
+    <string name="back">返回</string>
+    <string name="add_sticker">添加表情</string>
+    <string name="importing">正在导入表情包</string>
     <string name="save_to_app">保存到 Memeo</string>
     <string name="bubble_notification">%1$s · 悬浮球已开启</string>
     <string name="allow_overlay">请允许 %1$s 显示在其他应用上层</string>
