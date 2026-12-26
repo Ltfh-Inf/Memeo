@@ -24,7 +24,6 @@ final class SearchPanel extends LinearLayout {
   final TextView count, empty;
   final LinearLayout chips;
   private final HorizontalScrollView strip;
-  private final TextView scrollHint;
 
   private List<Sticker> all = Collections.emptyList(), results = Collections.emptyList();
   private final Set<String> selected = new LinkedHashSet<>();
@@ -58,9 +57,7 @@ final class SearchPanel extends LinearLayout {
     if (results.isEmpty()) return ui.dp(245);
     int columnsWidth = Math.min(440, getResources().getConfiguration().screenWidthDp - 24);
     int side = Math.min(126, Math.max(85, (columnsWidth - 38) / 3));
-    int rows = grid.rows();
-    return ui.dp(
-        119 + side * rows + (rows - 1) * 7 + (scrollHint.getVisibility() == VISIBLE ? 25 : 0));
+    return ui.dp(119) + grid.preferredHeight(side);
   }
 
   void dismissTyping() {
@@ -155,7 +152,7 @@ final class SearchPanel extends LinearLayout {
       ui.block(this, strip, ui.dp(51));
       ui.block(this, count, ui.dp(33));
     }
-    grid = new StickerGrid(c, this::canSend);
+    grid = new StickerGrid(c);
     if (!compact)
       grid.setOnItemClickListener((p, v, i, id) -> edit((Sticker) grid.getItemAtPosition(i)));
     FrameLayout body = new FrameLayout(c);
@@ -163,12 +160,7 @@ final class SearchPanel extends LinearLayout {
     body.addView(empty);
     grid.setEmptyView(empty);
     ui.weight(this, body);
-    if (compact) {
-      scrollHint = ui.text("上下滑动浏览  ·  按住图片，面板让开后松手", 12, MUTED, false);
-      scrollHint.setGravity(Gravity.CENTER);
-      scrollHint.setVisibility(GONE);
-      ui.block(this, scrollHint, ui.dp(25));
-    } else scrollHint = null;
+    if (compact) ui.block(this, grid.pager, ui.dp(StickerGrid.PAGER_HEIGHT));
     ui.change(
         query,
         () -> {
@@ -210,13 +202,13 @@ final class SearchPanel extends LinearLayout {
     if (compact) {
       // Collapse the tag strip on very short layouts. Inline errors replace the strip.
       View row = (View) strip.getParent();
-      int rows = grid.rows();
-      int footer = scrollHint.getVisibility() == VISIBLE ? 25 : 0;
+      int available = MeasureSpec.getSize(height);
       boolean small =
-          MeasureSpec.getSize(height)
-              < ui.dp(Math.max(200, 119 + footer + 40 * rows + 7 * (rows - 1)));
-      row.getLayoutParams().height = ui.dp(small ? 29 : 51);
-      row.setVisibility(small && count.getVisibility() != VISIBLE ? GONE : VISIBLE);
+          available < Math.max(ui.dp(200), ui.dp(119) + grid.preferredHeight(StickerGrid.MIN_CELL));
+      int stripHeight = !small ? 51 : count.getVisibility() == VISIBLE ? 29 : 0;
+      row.getLayoutParams().height = ui.dp(stripHeight);
+      row.setVisibility(stripHeight > 0 ? VISIBLE : GONE);
+      grid.fitPages(available - ui.dp(68 + stripHeight));
     }
     super.onMeasure(width, height);
   }
@@ -352,10 +344,6 @@ final class SearchPanel extends LinearLayout {
             : all.isEmpty()
                 ? "还没有表情\n在 QQ 或微信打开一张图\n选择「其他应用打开」→「保存到表情口袋」"
                 : "没有匹配的表情\n试试更短的标签，或少输一个词");
-    if (compact) {
-      scrollHint.setVisibility(
-          results.size() > StickerGrid.COLUMNS * StickerGrid.MAX_ROWS ? VISIBLE : GONE);
-    }
     grid.setItems(results, top);
     if (compact) requestLayout();
   }

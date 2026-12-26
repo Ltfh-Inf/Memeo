@@ -9,82 +9,116 @@ import android.graphics.drawable.ColorDrawable;
 import android.view.*;
 import android.widget.*;
 import java.util.*;
-import java.util.function.BooleanSupplier;
 
 /** Recycle thumbnails in both the editor and the floating picker. */
 final class StickerGrid extends GridView {
   static final int COLUMNS = 3, MAX_ROWS = 4, FAVORITES = 6;
-  static final int HOLD_MS = 190;
+  static final int PAGER_HEIGHT = 48;
+  private static final int PAGE_SIZE = COLUMNS * MAX_ROWS;
+  private static final int GAP = 7;
+  static final int MIN_CELL = 40;
+  final LinearLayout pager;
+  private final TextView previous, next, number;
+  private int start, capacity = PAGE_SIZE;
   private final Ui ui;
   private final BubbleService host;
   private final Adapter adapter = new Adapter();
   private List<Sticker> results = Collections.emptyList();
   private int rowHeight;
-  private final int slop;
-  private final BooleanSupplier canSend;
-  private boolean scrolling, stale;
-  private float downX, downY, rawY;
-  private Tile pressed;
-  private Sticker pending;
-  private final Runnable send = this::sendPressed;
+  private boolean stale;
 
-  StickerGrid(Context c, BooleanSupplier canSend) {
+  StickerGrid(Context c) {
     super(c);
-    this.canSend = canSend;
     ui = new Ui(c);
     host = c instanceof BubbleService ? (BubbleService) c : null;
-    slop = ViewConfiguration.get(c).getScaledTouchSlop();
     setNumColumns(
         host == null
             ? Math.max(3, getResources().getConfiguration().screenWidthDp / 123)
             : COLUMNS);
-    setHorizontalSpacing(ui.dp(7));
-    setVerticalSpacing(ui.dp(7));
-    setVerticalScrollBarEnabled(host != null);
+    setHorizontalSpacing(ui.dp(GAP));
+    setVerticalSpacing(ui.dp(GAP));
+    setVerticalScrollBarEnabled(false);
     setAdapter(adapter);
-    if (host != null) {
-      setSelector(new ColorDrawable(Color.TRANSPARENT));
-      setOnScrollListener(
-          new OnScrollListener() {
-            public void onScroll(AbsListView view, int first, int visible, int count) {}
-
-            public void onScrollStateChanged(AbsListView view, int state) {
-              scrolling = state != SCROLL_STATE_IDLE;
-              if (scrolling) cancelPress();
-            }
-          });
+    if (host == null) {
+      pager = null;
+      previous = next = number = null;
+      return;
     }
+    setOverScrollMode(OVER_SCROLL_NEVER);
+    setSelector(new ColorDrawable(Color.TRANSPARENT));
+    pager = ui.box(false);
+    previous = ui.chip("上一页", false, v -> showPage(start - capacity));
+    next = ui.chip("下一页", false, v -> showPage(start + capacity));
+    number = ui.text("", 13, MUTED, false);
+    number.setGravity(Gravity.CENTER);
+    pager.addView(previous, WRAP_CONTENT, ui.dp(38));
+    ui.fill(pager, number, MATCH_PARENT);
+    pager.addView(next, WRAP_CONTENT, ui.dp(38));
+    pager.setVisibility(GONE);
   }
 
   void setItems(List<Sticker> list, boolean reset) {
-    cancelPress();
     results = list;
+    if (host != null) showPage(reset ? 0 : start);
+    else {
+      adapter.notifyDataSetChanged();
+      if (reset) setSelection(0);
+    }
+  }
+
+  private void showPage(int first) {
+    int last = Math.max(0, results.size() - 1) / capacity;
+    int page = Math.max(0, Math.min(last, first / capacity));
+    start = page * capacity;
+    pager.setVisibility(last > 0 ? VISIBLE : GONE);
+    previous.setEnabled(page > 0);
+    next.setEnabled(page < last);
+    previous.setAlpha(previous.isEnabled() ? 1f : .38f);
+    next.setAlpha(next.isEnabled() ? 1f : .38f);
+    number.setText(getResources().getString(R.string.page_number, page + 1, last + 1));
     adapter.notifyDataSetChanged();
-    if (reset) setSelection(0);
+    setSelection(0);
   }
 
   void setStale(boolean value) {
     stale = value;
-    if (value) cancelPress();
   }
 
-  int rows() {
+  private int preferredRows() {
     return Math.min(MAX_ROWS, Math.max(1, (results.size() + COLUMNS - 1) / COLUMNS));
+  }
+
+  int preferredHeight(int side) {
+    int rows = preferredRows();
+    return ui.dp(rows * side + (rows - 1) * GAP + (results.size() > PAGE_SIZE ? PAGER_HEIGHT : 0));
+  }
+
+  // In very short windows reserve room for the buttons and keep every result reachable.
+  void fitPages(int space) {
+    int gap = ui.dp(GAP);
+    int stride = ui.dp(MIN_CELL) + gap;
+    int rows = MAX_ROWS;
+    if (space < preferredHeight(MIN_CELL)) {
+      rows = Math.max(1, Math.min(MAX_ROWS, (space - ui.dp(PAGER_HEIGHT) + gap) / stride));
+    }
+    if (capacity != rows * COLUMNS) {
+      capacity = rows * COLUMNS;
+      showPage(start);
+    }
   }
 
   @Override
   protected void onMeasure(int width, int height) {
     if (host != null && MeasureSpec.getMode(height) == MeasureSpec.EXACTLY) {
-      int rows = rows();
+      // Keep the buttons in place even on a partial last page.
+      int rows = Math.min(preferredRows(), capacity / COLUMNS);
       int gaps = (rows - 1) * getVerticalSpacing();
       int available = MeasureSpec.getSize(height);
-      int cell = Math.max(ui.dp(40), (available - gaps) / rows);
+      int cell = Math.max(1, (available - gaps) / rows);
       if (rowHeight != cell) {
-        cancelPress();
         rowHeight = cell;
         for (int i = 0; i < getChildCount(); ++i) getChildAt(i).forceLayout();
       }
-      // Leave any rounding remainder outside the viewport so a fifth row cannot peek through.
       height =
           MeasureSpec.makeMeasureSpec(Math.min(available, cell * rows + gaps), MeasureSpec.EXACTLY);
     }
@@ -92,72 +126,24 @@ final class StickerGrid extends GridView {
   }
 
   @Override
-  public boolean onTouchEvent(MotionEvent event) {
-    if (host != null) {
-      switch (event.getActionMasked()) {
-        case MotionEvent.ACTION_DOWN:
-          cancelPress();
-          if (!scrolling && !stale && canSend.getAsBoolean() && event.getPointerCount() == 1) {
-            downX = event.getX();
-            downY = event.getY();
-            rawY = event.getRawY();
-            int position = pointToPosition((int) downX, (int) downY);
-            if (position >= 0 && position < results.size()) {
-              Tile tile = (Tile) getChildAt(position - getFirstVisiblePosition());
-              Sticker item = results.get(position);
-              boolean scroll = canScrollVertically(1) || canScrollVertically(-1);
-              if (tile == null || !tile.shows(item)) {
-                if (!scroll) ui.toast("等缩略图载入后再点");
-                break;
-              }
-              pressed = tile;
-              pending = item;
-              // System drag requires the original finger to still be down. Only defer
-              // when the user can actually scroll, and let GridView own every swipe.
-              if (scroll) postDelayed(send, HOLD_MS);
-              else {
-                requestUnbufferedDispatch(event);
-                sendPressed();
-              }
-            }
-          }
-          break;
-        case MotionEvent.ACTION_MOVE:
-          if (pending != null
-              && (Math.abs(event.getX() - downX) > slop || Math.abs(event.getY() - downY) > slop))
-            cancelPress();
-          break;
-        default:
-          cancelPress();
-      }
+  public boolean dispatchTouchEvent(MotionEvent event) {
+    if (host == null) return super.dispatchTouchEvent(event);
+    // Only the buttons change pages. Hand the original pointer to Android immediately.
+    if (event.getActionMasked() != MotionEvent.ACTION_DOWN
+        || event.getPointerCount() != 1
+        || stale
+        || !hasWindowFocus()) return true;
+    int position = pointToPosition((int) event.getX(), (int) event.getY());
+    if (position < 0 || position >= adapter.getCount()) return true;
+    Tile tile = (Tile) getChildAt(position - getFirstVisiblePosition());
+    Sticker item = adapter.getItem(position);
+    if (tile == null || !tile.shows(item)) {
+      ui.toast("等缩略图载入后再点");
+      return true;
     }
-    return super.onTouchEvent(event);
-  }
-
-  private void sendPressed() {
-    Tile tile = pressed;
-    Sticker item = pending;
-    cancelPress();
-    if (stale
-        || scrolling
-        || item == null
-        || tile == null
-        || !tile.isShown()
-        || tile.getParent() != this
-        || !hasWindowFocus()) return;
-    if (tile.shows(item)) host.tap(tile.image, item, rawY);
-  }
-
-  private void cancelPress() {
-    removeCallbacks(send);
-    pressed = null;
-    pending = null;
-  }
-
-  @Override
-  protected void onDetachedFromWindow() {
-    cancelPress();
-    super.onDetachedFromWindow();
+    requestUnbufferedDispatch(event);
+    host.tap(tile.image, item, event.getRawY());
+    return true;
   }
 
   private final class Tile extends FrameLayout {
@@ -193,11 +179,11 @@ final class StickerGrid extends GridView {
 
   private final class Adapter extends BaseAdapter {
     public int getCount() {
-      return results.size();
+      return host == null ? results.size() : Math.min(capacity, results.size() - start);
     }
 
     public Sticker getItem(int n) {
-      return results.get(n);
+      return results.get(start + n);
     }
 
     public long getItemId(int n) {

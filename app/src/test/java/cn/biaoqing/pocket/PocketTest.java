@@ -418,8 +418,8 @@ public class PocketTest {
     try (DragCase t = new DragCase()) {
       assertSimple(t.panel);
       assertTrue(t.panel.grid.isShown());
-      assertNull(find(t.panel, TextView.class, "上一页"));
-      assertNull(find(t.panel, TextView.class, "下一页"));
+      assertFalse(find(t.panel, TextView.class, "上一页").isShown());
+      assertFalse(find(t.panel, TextView.class, "下一页").isShown());
       assertFalse(t.panel.count.isShown());
       assertTrue(t.panel.query.hasFocus());
       t.panel.dismissTyping();
@@ -703,14 +703,8 @@ public class PocketTest {
     assertEquals(2, ContentUris.parseId(db.byUsage().get(0).uri));
   }
 
-  private void gesture(View view, long start, int action, float x, float y) {
-    MotionEvent event = MotionEvent.obtain(start, SystemClock.uptimeMillis(), action, x, y, 0);
-    view.dispatchTouchEvent(event);
-    event.recycle();
-  }
-
   @Test
-  public void swipingOnImagesScrollsAndOnlyHoldingStillStartsDrag() throws Exception {
+  public void buttonsChangePagesAndSecondPageSendsImmediately() throws Exception {
     addBatch(24);
     Sticker favorite = db.list().get(23);
     db.recordUse(favorite);
@@ -729,37 +723,39 @@ public class PocketTest {
     assertFalse(panel.centered());
     assertFalse(
         Shadows.shadowOf(service.getSystemService(InputMethodManager.class)).isSoftInputVisible());
-    assertEquals(24, grid.getCount());
-    int[] window = new int[2], pos = new int[2];
-    panel.getLocationOnScreen(window);
-    grid.getLocationOnScreen(pos);
-    float x = pos[0] - window[0] + grid.getWidth() / 2f;
-    float y = pos[1] - window[1] + grid.getHeight() * 0.85f;
-    var loop = Shadows.shadowOf(Looper.getMainLooper());
-    long start = SystemClock.uptimeMillis();
-    gesture(panel, start, MotionEvent.ACTION_DOWN, x, y);
-    loop.idleFor(35, TimeUnit.MILLISECONDS);
-    gesture(panel, start, MotionEvent.ACTION_MOVE, x, y - grid.getHeight() * .14f);
-    loop.idleFor(35, TimeUnit.MILLISECONDS);
-    gesture(panel, start, MotionEvent.ACTION_MOVE, x, y - grid.getHeight() * .46f);
-    loop.idleFor(300, TimeUnit.MILLISECONDS);
+    List<Sticker> ordered = db.byUsage();
+    TextView prev = find(panel, TextView.class, "上一页");
+    TextView next = find(panel, TextView.class, "下一页");
+    assertEquals(12, grid.getCount());
+    assertFalse(grid.canScrollVertically(1));
+    assertFalse(prev.isEnabled());
+    assertTrue(next.isEnabled());
+    assertTrue(find(panel, TextView.class, "1 / 2").isShown());
+    next.performClick();
+    waitFor(() -> allLoaded(grid, 12));
+    assertFalse(next.isEnabled());
+    assertTrue(prev.isEnabled());
+    assertTrue(find(panel, TextView.class, "2 / 2").isShown());
+    assertFalse(grid.canScrollVertically(1));
+    assertFalse(grid.canScrollVertically(-1));
+    for (int n = 0; n < 12; n++) {
+      assertEquals(
+          ordered.get(12 + n).uri.toString(),
+          find(grid.getChildAt(n), ImageView.class, null).getTag());
+    }
+    prev.performClick();
+    waitFor(() -> allLoaded(grid, 12));
+    assertEquals(favorite.uri.toString(), find(grid, ImageView.class, null).getTag());
+    next.performClick();
+    waitFor(() -> allLoaded(grid, 12));
     assertNull(org.robolectric.util.ReflectionHelpers.getField(service, "dragSession"));
-    assertTrue(grid.getFirstVisiblePosition() >= 3);
-    gesture(panel, start, MotionEvent.ACTION_UP, x, y - grid.getHeight() * .46f);
-    loop.idleFor(1500, TimeUnit.MILLISECONDS);
-    assertNull(org.robolectric.util.ReflectionHelpers.getField(service, "dragSession"));
-    waitFor(() -> thumbnail(grid.getChildAt(4)));
-    ImageView target = find(grid.getChildAt(4), ImageView.class, null);
+    ImageView target = find(grid.getChildAt(11), ImageView.class, null);
     touchDownAt(panel, target);
-    touchAt(panel, target, MotionEvent.ACTION_UP);
-    loop.idleFor(300, TimeUnit.MILLISECONDS);
-    assertNull(org.robolectric.util.ReflectionHelpers.getField(service, "dragSession"));
-    touchDownAt(panel, target);
-    loop.idleFor(50, TimeUnit.MILLISECONDS);
-    assertNull(org.robolectric.util.ReflectionHelpers.getField(service, "dragSession"));
-    loop.idleFor(StickerGrid.HOLD_MS - 50, TimeUnit.MILLISECONDS);
     PictureDrag drag = org.robolectric.util.ReflectionHelpers.getField(service, "dragSession");
     assertNotNull(drag);
+    Sticker selected = org.robolectric.util.ReflectionHelpers.getField(drag, "item");
+    assertEquals(ordered.get(23).uri, selected.uri);
+    assertEquals(target.getTag(), selected.uri.toString());
     helper.destroy();
   }
 
@@ -800,7 +796,7 @@ public class PocketTest {
   }
 
   @Test
-  public void keyboardResizeKeepsFourRowsAndCancelsPendingTouches() throws Exception {
+  public void keyboardResizeKeepsAllResultsReachableByButtons() throws Exception {
     addBatch(21);
     ShadowSettings.setCanDrawOverlays(true);
     var helper = Robolectric.buildService(BubbleService.class).create();
@@ -822,7 +818,6 @@ public class PocketTest {
     float density = app.getResources().getDisplayMetrics().density;
     for (int percent : new int[] {40, 48, 0}) {
       int bottom = height * percent / 100;
-      touchDownAt(panel, grid.getChildAt(0));
       window.dispatchApplyWindowInsets(
           new WindowInsets.Builder()
               .setInsets(WindowInsets.Type.ime(), Insets.of(0, 0, 0, bottom))
@@ -830,7 +825,7 @@ public class PocketTest {
               .build());
       Shadows.shadowOf(Looper.getMainLooper()).idleFor(300, TimeUnit.MILLISECONDS);
       assertNull(org.robolectric.util.ReflectionHelpers.getField(service, "dragSession"));
-      touchAt(panel, grid.getChildAt(0), MotionEvent.ACTION_CANCEL);
+      assertFalse(grid.canScrollVertically(1));
       assertEquals(12, grid.getChildCount());
       assertEquals(3, grid.getNumColumns());
       assertEquals(grid.getHeight(), grid.getChildAt(11).getBottom());
@@ -840,7 +835,30 @@ public class PocketTest {
       assertTrue(area.contains(at[1]));
       assertTrue(area.contains(at[1] + grid.getHeight() - 1));
     }
-    touchDownAt(panel, grid.getChildAt(0));
+    // A tall keyboard may only leave space for fewer rows. Check every page.
+    int tall = height * 54 / 100;
+    window.dispatchApplyWindowInsets(
+        new WindowInsets.Builder()
+            .setInsets(WindowInsets.Type.ime(), Insets.of(0, 0, 0, tall))
+            .setVisible(WindowInsets.Type.ime(), true)
+            .build());
+    waitFor(() -> grid.getCount() < 12 && allLoaded(grid, grid.getCount()));
+    int capacity = grid.getCount();
+    assertTrue(capacity >= 3 && capacity % 3 == 0);
+    List<Sticker> ordered = db.byUsage();
+    TextView next = find(panel, TextView.class, "下一页");
+    for (int start = 0; start < ordered.size(); start += capacity) {
+      int expected = Math.min(capacity, ordered.size() - start);
+      waitFor(() -> allLoaded(grid, expected));
+      assertFalse(grid.canScrollVertically(1));
+      for (int i = 0; i < expected; i++) {
+        assertEquals(
+            ordered.get(start + i).uri.toString(),
+            find(grid.getChildAt(i), ImageView.class, null).getTag());
+      }
+      assertEquals(start + capacity < ordered.size(), next.isEnabled());
+      if (next.isEnabled()) next.performClick();
+    }
     panel.query.setText("抱抱");
     Shadows.shadowOf(Looper.getMainLooper()).idleFor(300, TimeUnit.MILLISECONDS);
     assertEquals(1, grid.getCount());
@@ -889,14 +907,37 @@ public class PocketTest {
     overlay.query.setText("动图");
     overlay.query.setSelection(overlay.query.length());
     waitFor(() -> allLoaded(quick, 12));
-    assertEquals(15, quick.getCount());
+    assertEquals(12, quick.getCount());
     assertEquals(3, quick.getNumColumns());
-    assertTrue(quick.canScrollVertically(1));
-    assertNull(find(overlay, TextView.class, "下一页"));
-    screenshot(overlay.getRootView(), "scroll");
-    quick.scrollListBy(quick.getHeight() / 2);
-    assertTrue(quick.getFirstVisiblePosition() >= 3);
+    assertFalse(quick.canScrollVertically(1));
+    TextView next = find(overlay, TextView.class, "下一页");
+    TextView previous = find(overlay, TextView.class, "上一页");
+    assertTrue(next.isShown() && next.isEnabled());
+    assertFalse(previous.isEnabled());
+    screenshot(overlay.getRootView(), "pages");
+    int[] pos = new int[2];
+    next.getLocationOnScreen(pos);
+    int pageY = pos[1];
+    next.performClick();
+    waitFor(() -> allLoaded(quick, 3));
+    assertTrue(previous.isEnabled());
+    assertFalse(next.isEnabled());
+    next.getLocationOnScreen(pos);
+    assertEquals(pageY, pos[1]);
+    assertEquals(
+        Tags.filter(db.byUsage(), "动图").get(12).uri.toString(),
+        find(quick, ImageView.class, null).getTag());
+    screenshot(overlay.getRootView(), "lastpage");
+    overlay.query.setText("静图");
+    waitFor(() -> allLoaded(quick, 12));
+    assertFalse(previous.isEnabled());
+    assertTrue(next.isEnabled());
+    assertEquals(
+        Tags.filter(db.byUsage(), "静图").get(0).uri.toString(),
+        find(quick, ImageView.class, null).getTag());
     overlay.query.setText("粉发 点头");
+    assertFalse(next.isShown());
+    assertFalse(previous.isShown());
     waitFor(
         () ->
             quick.getFirstVisiblePosition() == 0 && quick.getChildCount() == 1 && thumbnail(quick));
