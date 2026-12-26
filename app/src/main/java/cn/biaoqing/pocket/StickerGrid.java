@@ -53,7 +53,7 @@ final class StickerGrid extends GridView {
     pager.addView(previous, WRAP_CONTENT, ui.dp(38));
     ui.fill(pager, number, MATCH_PARENT);
     pager.addView(next, WRAP_CONTENT, ui.dp(38));
-    pager.setVisibility(INVISIBLE);
+    pager.setVisibility(GONE);
   }
 
   void setItems(List<Sticker> list, boolean reset) {
@@ -69,8 +69,7 @@ final class StickerGrid extends GridView {
     int last = Math.max(0, results.size() - 1) / PAGE_SIZE;
     int page = Math.max(0, Math.min(last, first / PAGE_SIZE));
     start = page * PAGE_SIZE;
-    // Reserve the footer even on a single page so typing never changes cell size.
-    pager.setVisibility(last > 0 ? VISIBLE : INVISIBLE);
+    pager.setVisibility(last > 0 ? VISIBLE : GONE);
     previous.setEnabled(page > 0);
     next.setEnabled(page < last);
     previous.setAlpha(previous.isEnabled() ? 1f : .38f);
@@ -84,23 +83,36 @@ final class StickerGrid extends GridView {
     stale = value;
   }
 
-  int preferredHeight(int width) {
-    int side = (width - (COLUMNS - 1) * getHorizontalSpacing()) / COLUMNS;
-    return ROWS * side + (ROWS - 1) * getVerticalSpacing() + ui.dp(PAGER_HEIGHT);
+  private int visibleRows() {
+    // Keep the pager still on a partial last page. A single page only needs occupied rows.
+    return Math.min(ROWS, Math.max(1, (results.size() + COLUMNS - 1) / COLUMNS));
+  }
+
+  int preferredHeight(int width, int maxHeight, boolean loading) {
+    // GridView's measured spacing can be zero before the first thumbnails load.
+    int side = (width - (COLUMNS - 1) * ui.dp(GAP)) / COLUMNS;
+    // Compute the cell size from a full page, independent of filtering and the IME.
+    int limit = (maxHeight - ui.dp(PAGER_HEIGHT) - (ROWS - 1) * getVerticalSpacing()) / ROWS;
+    // A tap before the album query completes must anchor to the initial 12-cell layout.
+    int rows = loading ? ROWS : visibleRows();
+    int content = rows * Math.max(1, Math.min(side, limit)) + (rows - 1) * getVerticalSpacing();
+    if (results.isEmpty()) return Math.max(ui.dp(84), content);
+    return content + (results.size() > PAGE_SIZE ? ui.dp(PAGER_HEIGHT) : 0);
   }
 
   @Override
   protected void onMeasure(int width, int height) {
     if (host != null && MeasureSpec.getMode(height) == MeasureSpec.EXACTLY) {
-      int gaps = (ROWS - 1) * getVerticalSpacing();
+      int rows = visibleRows();
+      int gaps = (rows - 1) * getVerticalSpacing();
       int available = MeasureSpec.getSize(height);
-      int cell = Math.max(1, (available - gaps) / ROWS);
+      int cell = Math.max(1, (available - gaps) / rows);
       if (rowHeight != cell) {
         rowHeight = cell;
         for (int i = 0; i < getChildCount(); ++i) getChildAt(i).forceLayout();
       }
       height =
-          MeasureSpec.makeMeasureSpec(Math.min(available, cell * ROWS + gaps), MeasureSpec.EXACTLY);
+          MeasureSpec.makeMeasureSpec(Math.min(available, cell * rows + gaps), MeasureSpec.EXACTLY);
     }
     super.onMeasure(width, height);
   }

@@ -40,12 +40,15 @@ final class SearchPanel extends LinearLayout {
     if (hint != null) postDelayed(clearHint, 3200L);
   }
 
-  int preferredHeight(int width) {
-    return getPaddingTop()
-        + ui.dp(49)
-        + ui.dp(51)
-        + getPaddingBottom()
-        + grid.preferredHeight(width - getPaddingLeft() - getPaddingRight());
+  int headerHeight() {
+    return getPaddingTop() + ui.dp(49) + ui.dp(51);
+  }
+
+  int preferredHeight(int width, int maxHeight) {
+    int fixed = headerHeight() + getPaddingBottom();
+    return fixed
+        + grid.preferredHeight(
+            width - getPaddingLeft() - getPaddingRight(), maxHeight - fixed, !loaded);
   }
 
   void dismissTyping() {
@@ -115,6 +118,7 @@ final class SearchPanel extends LinearLayout {
       dismiss.setPadding(ui.dp(10), 0, ui.dp(2), 0);
       head.addView(dismiss);
       query.setFocusable(false);
+      query.setOnFocusChangeListener((v, focused) -> requestLayout());
       OnClickListener type = v -> beginTyping();
       query.setOnClickListener(type);
       bar.setOnClickListener(type);
@@ -302,5 +306,6 @@ final class SearchPanel extends LinearLayout {
                 ? "还没有表情\n在 QQ 或微信打开一张图\n选择「其他应用打开」→「保存到表情口袋」"
                 : "没有匹配的表情\n试试更短的标签，或少输一个词");
     grid.setItems(results, top);
+    if (compact) requestLayout();
   }
 }

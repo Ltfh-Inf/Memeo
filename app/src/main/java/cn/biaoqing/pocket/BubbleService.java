@@ -180,8 +180,39 @@ public final class BubbleService extends Service {
     topInset = 0;
     bottomInset = 0;
     imeVisible = false;
+    Point screen = size();
+    int width = Math.min(screen.x - ui.dp(24), ui.dp(440));
+    int maxHeight = Math.max(ui.dp(268), screen.y - ui.dp(96));
     shield =
         new FrameLayout(this) {
+          private final int[] origin = new int[2];
+          private int fullHeight, typingTop = -1;
+
+          @Override
+          protected void onMeasure(int w, int h) {
+            if (panel != null && panel.getParent() == this) {
+              // Some phones shorten the overlay even with ADJUST_NOTHING. Center within
+              // its original bounds and let the IME cover the bottom, never the header.
+              int viewport = MeasureSpec.getSize(h);
+              fullHeight = Math.max(fullHeight, viewport);
+              FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) panel.getLayoutParams();
+              lp.height = panel.preferredHeight(width, maxHeight);
+              int center = Math.max(0, (fullHeight - lp.height) / 2);
+              if (panel.query.hasFocus() || imeVisible) {
+                if (typingTop < 0) typingTop = panel.isLaidOut() ? panel.getTop() : center;
+                getLocationOnScreen(origin);
+                int visibleBottom = Math.min(viewport, screen.y - bottomInset - origin[1]);
+                int minTop = Math.max(0, topInset - origin[1]);
+                int maxTop = visibleBottom - panel.headerHeight() - ui.dp(8);
+                lp.topMargin = Math.max(minTop, Math.min(typingTop, maxTop));
+              } else {
+                typingTop = -1;
+                lp.topMargin = center;
+              }
+            }
+            super.onMeasure(w, h);
+          }
+
           @Override
           public boolean dispatchTouchEvent(MotionEvent e) {
             if (dragSession != null && dragSession.active()) {
@@ -207,11 +238,9 @@ public final class BubbleService extends Service {
     shield.setBackgroundColor(0x360d0a19);
     shield.setOnClickListener(v -> collapse());
     panel = new SearchPanel(this, this::collapse);
-    // Size the picker once per opening. IME insets only limit where a drop is safe.
-    Point screen = size();
-    int width = Math.min(screen.x - ui.dp(24), ui.dp(440));
-    int height = Math.min(panel.preferredHeight(width), Math.max(ui.dp(268), screen.y - ui.dp(96)));
-    shield.addView(panel, new FrameLayout.LayoutParams(width, height, Gravity.CENTER));
+    shield.addView(
+        panel,
+        new FrameLayout.LayoutParams(width, WRAP_CONTENT, Gravity.TOP | Gravity.CENTER_HORIZONTAL));
     WindowManager.LayoutParams w =
         new WindowManager.LayoutParams(
             MATCH_PARENT, MATCH_PARENT, TYPE_APPLICATION_OVERLAY, 0, PixelFormat.TRANSLUCENT);
@@ -221,6 +250,7 @@ public final class BubbleService extends Service {
         (v, insets) -> {
           if (v != shield) return insets;
           boolean wasVisible = imeVisible;
+          int oldTop = topInset, oldBottom = bottomInset;
           if (Build.VERSION.SDK_INT >= 30) {
             Insets bars = insets.getInsets(WindowInsets.Type.systemBars());
             int ime = insets.getInsets(WindowInsets.Type.ime()).bottom;
@@ -236,6 +266,8 @@ public final class BubbleService extends Service {
             panel.query.clearFocus();
             panel.requestFocus();
           }
+          if (wasVisible != imeVisible || oldTop != topInset || oldBottom != bottomInset)
+            v.requestLayout();
           return insets;
         });
     try {

@@ -245,6 +245,7 @@ public class PocketTest {
 
   private void openResults(SearchPanel panel) throws Exception {
     focusOverlay(panel);
+    waitFor(() -> panel.grid.getChildCount() > 0 && !panel.isLayoutRequested());
     assertCentered(panel);
     assertFalse(panel.query.hasFocus());
     touchAt(panel, panel.query, MotionEvent.ACTION_DOWN);
@@ -641,7 +642,7 @@ public class PocketTest {
     bubble.performClick();
     SearchPanel panel = org.robolectric.util.ReflectionHelpers.getField(host, "panel");
     focusOverlay(panel);
-    waitFor(() -> panel.chips.getChildCount() > 0 && panel.getHeight() > 0);
+    waitFor(() -> panel.chips.getChildCount() > 0 && allLoaded(panel.grid, 1));
     View window = panel.getRootView();
     StickerGrid page = panel.grid;
     var keyboard = Shadows.shadowOf(host.getSystemService(InputMethodManager.class));
@@ -844,8 +845,106 @@ public class PocketTest {
     helper.destroy();
   }
 
+  private void resizeOverlay(View window, int height) {
+    int width = window.getWidth();
+    window.measure(
+        View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+        View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY));
+    window.layout(0, 0, width, height);
+  }
+
   @Test
-  public void keyboardCoversFixedPickerWithoutChangingPageOrCellSize() throws Exception {
+  public void inputBeforeAlbumFinishesUsesFullPickerAnchor() throws Exception {
+    addBatch(12);
+    var gate = new java.util.concurrent.CountDownLatch(1);
+    app.reads.submit(() -> gate.await(5, TimeUnit.SECONDS));
+    ShadowSettings.setCanDrawOverlays(true);
+    var helper = Robolectric.buildService(BubbleService.class).create();
+    BubbleService service = helper.get();
+    service.onStartCommand(new Intent(), 0, 0);
+    service.expand();
+    SearchPanel panel = org.robolectric.util.ReflectionHelpers.getField(service, "panel");
+    try {
+      focusOverlay(panel);
+      assertEquals(0, panel.grid.getCount());
+      Rect original = bounds(panel.query);
+      touchAt(panel, panel.query, MotionEvent.ACTION_DOWN);
+      touchAt(panel, panel.query, MotionEvent.ACTION_UP);
+      waitFor(panel.query::hasFocus);
+      keyboardInset(panel.getRootView(), 40);
+      gate.countDown();
+      waitFor(() -> allLoaded(panel.grid, 12));
+      assertEquals(original, bounds(panel.query));
+      keyboardInset(panel.getRootView(), 0);
+      assertEquals(original, bounds(panel.query));
+      assertCentered(panel);
+    } finally {
+      gate.countDown();
+      helper.destroy();
+    }
+  }
+
+  @Test
+  public void keyboardShorteningOverlayCannotPushHeaderAboveScreen() throws Exception {
+    addBatch(21);
+    ShadowSettings.setCanDrawOverlays(true);
+    var helper = Robolectric.buildService(BubbleService.class).create();
+    BubbleService service = helper.get();
+    service.onStartCommand(new Intent(), 0, 0);
+    service.expand();
+    SearchPanel panel = org.robolectric.util.ReflectionHelpers.getField(service, "panel");
+    StickerGrid grid = panel.grid;
+    waitFor(() -> allLoaded(grid, 12));
+    View window = panel.getRootView();
+    int fullHeight = window.getHeight();
+    Rect query = bounds(panel.query),
+        tags = bounds(panel.chips),
+        last = bounds(grid.getChildAt(11));
+    openResults(panel);
+    keyboardInset(window, 43);
+    // Reproduce an OEM that also resizes the actual overlay to the area above the IME.
+    resizeOverlay(window, fullHeight * 57 / 100);
+    assertEquals(query, bounds(panel.query));
+    assertEquals(tags, bounds(panel.chips));
+    assertTrue(query.top >= bounds(window).top);
+    assertTrue(tags.bottom <= bounds(window).bottom);
+    assertEquals(last, bounds(grid.getChildAt(11)));
+    assertTrue(last.bottom > bounds(window).bottom);
+    resizeOverlay(window, fullHeight);
+    keyboardInset(window, 0);
+    assertCentered(panel);
+    assertEquals(query, bounds(panel.query));
+    helper.destroy();
+  }
+
+  @Test
+  public void singlePageUsesOnlyOccupiedRowsAndNoFooter() throws Exception {
+    addBatch(12);
+    ShadowSettings.setCanDrawOverlays(true);
+    var helper = Robolectric.buildService(BubbleService.class).create();
+    BubbleService service = helper.get();
+    service.onStartCommand(new Intent(), 0, 0);
+    service.expand();
+    SearchPanel panel = org.robolectric.util.ReflectionHelpers.getField(service, "panel");
+    StickerGrid grid = panel.grid;
+    waitFor(() -> allLoaded(grid, 12));
+    List<Sticker> items = db.byUsage();
+    int cell = grid.getChildAt(0).getHeight();
+    for (int count : new int[] {12, 9, 4, 2, 1, 12}) {
+      grid.setItems(items.subList(0, count), true);
+      waitFor(() -> allLoaded(grid, count));
+      assertCentered(panel);
+      assertEquals(View.GONE, grid.pager.getVisibility());
+      assertEquals(cell, grid.getChildAt(count - 1).getHeight());
+      assertEquals(
+          panel.getPaddingBottom(),
+          bounds(panel).bottom - bounds(grid.getChildAt(count - 1)).bottom);
+    }
+    helper.destroy();
+  }
+
+  @Test
+  public void keyboardKeepsHeaderStillAndResultsFitTheirRows() throws Exception {
     addBatch(21);
     ShadowSettings.setCanDrawOverlays(true);
     var helper = Robolectric.buildService(BubbleService.class).create();
@@ -869,19 +968,16 @@ public class PocketTest {
     panel.query.setText("猫猫");
     waitFor(() -> grid.pager.isShown() && allLoaded(grid, 12));
     assertEquals(3, grid.getNumColumns());
-    assertEquals(12, grid.getCount());
     assertEquals(first, bounds(grid.getChildAt(0)));
     assertEquals(last, bounds(grid.getChildAt(11)));
-    assertEquals(frame, bounds(panel));
+    assertEquals(frame.height() + grid.pager.getHeight(), panel.getHeight());
     assertEquals(chips, bounds(panel.chips));
     find(panel, TextView.class, "下一页").performClick();
     waitFor(() -> allLoaded(grid, 9));
     long pageStart = grid.getItemIdAtPosition(0);
     Rect buttons = bounds(grid.pager);
-    for (int percent : new int[] {48, 54, 0}) {
+    for (int percent : new int[] {48, 54}) {
       keyboardInset(window, percent);
-      assertCentered(panel);
-      assertEquals(frame, bounds(panel));
       assertEquals(first, bounds(grid.getChildAt(0)));
       assertEquals(chips, bounds(panel.chips));
       assertEquals(buttons, bounds(grid.pager));
@@ -889,7 +985,11 @@ public class PocketTest {
       assertEquals("猫猫", panel.query.getText().toString());
       assertTrue(find(panel, TextView.class, "2 / 2").isShown());
     }
+    keyboardInset(window, 0);
+    assertCentered(panel);
     assertFalse(panel.query.hasFocus());
+    assertEquals(pageStart, grid.getItemIdAtPosition(0));
+    Rect secondHeader = bounds(panel.query);
     touchAt(panel, panel.query, MotionEvent.ACTION_DOWN);
     touchAt(panel, panel.query, MotionEvent.ACTION_UP);
     waitFor(panel.query::hasFocus);
@@ -897,18 +997,20 @@ public class PocketTest {
     panel.query.setText("抱抱");
     waitFor(() -> allLoaded(grid, 1));
     assertFalse(grid.pager.isShown());
-    assertEquals(first, bounds(grid.getChildAt(0)));
-    assertEquals(frame, bounds(panel));
+    assertEquals(secondHeader, bounds(panel.query));
+    assertEquals(first.height(), grid.getChildAt(0).getHeight());
+    assertEquals(
+        panel.getPaddingBottom(), bounds(panel).bottom - bounds(grid.getChildAt(0)).bottom);
     window.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BACK));
     window.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BACK));
     keyboardInset(window, 0);
     assertTrue(panel.isAttachedToWindow());
     assertFalse(panel.query.hasFocus());
-    assertEquals(first, bounds(grid.getChildAt(0)));
-    assertEquals(frame, bounds(panel));
+    assertCentered(panel);
+    assertEquals(first.height(), grid.getChildAt(0).getHeight());
     panel.query.setText("空结果");
     waitFor(panel.empty::isShown);
-    assertEquals(frame, bounds(panel));
+    assertTrue(panel.getHeight() < frame.height());
     panel.query.setText("");
     waitFor(() -> allLoaded(grid, 12));
     assertEquals(last, bounds(grid.getChildAt(11)));
@@ -995,7 +1097,10 @@ public class PocketTest {
     assertEquals(
         Tags.filter(db.list(), "粉发 点头").get(0).uri.toString(),
         find(quick, ImageView.class, null).getTag());
-    screenshot(overlay.getRootView(), "fixed-single");
+    overlay.dismissTyping();
+    waitFor(() -> !overlay.query.hasFocus());
+    assertCentered(overlay);
+    screenshot(overlay.getRootView(), "compact-single");
     overlay.query.setText("");
     waitFor(() -> quick.getCount() == 12 && quick.getChildCount() == 12);
     assertFalse(quick.canScrollVertically(1));
