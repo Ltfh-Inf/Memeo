@@ -73,6 +73,21 @@ final class Catalog extends SQLiteOpenHelper {
     return list(null, true);
   }
 
+  boolean registeredGif(long id, String digest) {
+    try (Cursor c =
+        getReadableDatabase()
+            .query(
+                "tagged",
+                new String[] {"id"},
+                "id=? AND digest=? AND mime='image/gif'",
+                new String[] {Long.toString(id), digest},
+                null,
+                null,
+                null)) {
+      return c.moveToFirst();
+    }
+  }
+
   private List<Sticker> list(String digest, boolean byUsage) {
     List<Sticker> rows = new ArrayList<>();
     try (Cursor c =

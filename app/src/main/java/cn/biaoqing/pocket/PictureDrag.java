@@ -174,7 +174,10 @@ final class PictureDrag {
     try {
       // Android may cancel the source's touch stream while transferring it. From this
       // point only the drag result can complete this attempt, never a second launch.
-      ClipData content = new ClipData("表情", new String[] {item.mime}, new ClipData.Item(item.uri));
+      ClipData content =
+          "image/gif".equals(item.mime)
+              ? GifProvider.clip(window.getContext(), item)
+              : new ClipData("表情", new String[] {item.mime}, new ClipData.Item(item.uri));
       if (platform.launch(content, shadow, token, GRANTS)) {
         if (phase != Phase.STARTING) return;
         phase = Phase.DRAGGING;

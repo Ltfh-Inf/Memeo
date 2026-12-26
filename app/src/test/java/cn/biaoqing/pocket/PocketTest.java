@@ -811,30 +811,99 @@ public class PocketTest {
     }
   }
 
-  @Test
-  public void gifDragPreservesUriAndMime() throws Exception {
-    try (DragCase t = new DragCase()) {
-      Sticker gif = new Sticker(t.sticker.uri, "猫", "", "image/gif", t.sticker.digest, 0);
-      int[] attempts = {0};
-      PictureDrag drag =
-          new PictureDrag(
-              new Ui(t.host),
-              t.window,
-              t.host.getSystemService(WindowManager.class),
-              () -> fail("no real chat"),
-              reason -> {},
-              (clip, shadow, token, flags) -> {
-                attempts[0]++;
-                assertEquals("image/gif", clip.getDescription().getMimeType(0));
-                assertEquals(gif.uri, clip.getItemAt(0).getUri());
-                assertEquals(View.DRAG_FLAG_GLOBAL | View.DRAG_FLAG_GLOBAL_URI_READ, flags);
-                return false;
-              });
-      drag.start(t.photo, gif);
-      Shadows.shadowOf(Looper.getMainLooper()).idleFor(90, TimeUnit.MILLISECONDS);
-      assertEquals(1, attempts[0]);
-      assertFalse(drag.active());
+  private byte[] twoFrameGif() throws IOException {
+    ByteArrayOutputStream data = new ByteArrayOutputStream();
+    data.write(
+        new byte[] {
+          'G', 'I', 'F', '8', '9', 'a', 1, 0, 1, 0, (byte) 0x80, 0, 0, 0, 0, 0, -1, -1, -1
+        });
+    for (byte pixel : new byte[] {0x44, 0x4c}) {
+      data.write(
+          new byte[] {
+            0x21, (byte) 0xf9, 4, 0, 10, 0, 0, 0, 0x2c, 0, 0, 0, 0, 1, 0, 1, 0, 0, 2, 2, pixel, 1, 0
+          });
     }
+    data.write(0x3b);
+    return data.toByteArray();
+  }
+
+  private Uri checkGifDelivery(ClipData clip, byte[] original) throws Exception {
+    assertEquals(1, clip.getItemCount());
+    assertEquals("image/gif", clip.getDescription().getMimeType(0));
+    Uri uri = clip.getItemAt(0).getUri();
+    assertTrue(uri.getLastPathSegment().endsWith(".gif"));
+    assertEquals(uri.getLastPathSegment(), clip.getDescription().getLabel().toString());
+    ContentResolver resolver = app.getContentResolver();
+    assertEquals("image/gif", resolver.getType(uri));
+    try (android.database.Cursor meta = resolver.query(uri, null, null, null, null)) {
+      assertNotNull(meta);
+      assertTrue(meta.moveToFirst());
+      assertEquals(
+          uri.getLastPathSegment(), meta.getString(meta.getColumnIndexOrThrow("_display_name")));
+      assertEquals("image/gif", meta.getString(meta.getColumnIndexOrThrow("mime_type")));
+      assertEquals(original.length, meta.getLong(meta.getColumnIndexOrThrow("_size")));
+    }
+    try (InputStream in = resolver.openInputStream(uri)) {
+      assertArrayEquals(original, in.readAllBytes());
+    }
+    try (android.content.res.AssetFileDescriptor file =
+            resolver.openTypedAssetFileDescriptor(uri, "image/*", null);
+        InputStream stream = file.createInputStream()) {
+      assertArrayEquals(original, stream.readAllBytes());
+    }
+    return uri;
+  }
+
+  @Test
+  public void gifDragDeliversNamedOriginalAndOnlyGrantsRead() throws Exception {
+    byte[] bytes = twoFrameGif();
+    try (Incoming source = Incoming.read(app, new ByteArrayInputStream(bytes))) {
+      assertEquals("image/gif", source.mime);
+      db.save(source, "动图", "");
+    }
+    ShadowSettings.setCanDrawOverlays(true);
+    var helper = Robolectric.buildService(BubbleService.class).create();
+    BubbleService host = helper.get();
+    host.onStartCommand(new Intent(), 0, 0);
+    host.expand();
+    SearchPanel panel = org.robolectric.util.ReflectionHelpers.getField(host, "panel");
+    focusOverlay(panel);
+    waitFor(() -> allLoaded(panel.grid, 1));
+    Sticker gif = db.list().get(0);
+    ImageView photo = find(panel.grid, ImageView.class, null);
+    ClipData[] received = {null};
+    PictureDrag drag =
+        new PictureDrag(
+            new Ui(host),
+            (FrameLayout) panel.getRootView(),
+            host.getSystemService(WindowManager.class),
+            () -> fail("no real chat"),
+            reason -> {},
+            (clip, shadow, token, flags) -> {
+              assertNull(received[0]);
+              received[0] = clip;
+              assertEquals(View.DRAG_FLAG_GLOBAL | View.DRAG_FLAG_GLOBAL_URI_READ, flags);
+              return false;
+            });
+    drag.start(photo, gif);
+    Shadows.shadowOf(Looper.getMainLooper()).idleFor(90, TimeUnit.MILLISECONDS);
+    assertNotNull(received[0]);
+    Uri uri = checkGifDelivery(received[0], bytes);
+    assertEquals(1, album.rows.size());
+    assertEquals(gif.uri, db.list().get(0).uri);
+    assertFalse(drag.active());
+    var info = app.getPackageManager().resolveContentProvider(uri.getAuthority(), 0);
+    assertNotNull(info);
+    assertFalse(info.exported);
+    assertTrue(info.grantUriPermissions);
+    ContentResolver resolver = app.getContentResolver();
+    assertThrows(FileNotFoundException.class, () -> resolver.openFileDescriptor(uri, "w"));
+    Uri wrong = uri.buildUpon().appendPath("bad.gif").build();
+    assertThrows(FileNotFoundException.class, () -> resolver.openFileDescriptor(wrong, "r"));
+    Uri stale = Uri.parse(uri.toString().replace(gif.digest, "unknown"));
+    assertThrows(FileNotFoundException.class, () -> resolver.openFileDescriptor(stale, "r"));
+    assertArrayEquals(bytes, Files.readAllBytes(album.file(1).toPath()));
+    helper.destroy();
   }
 
   @Test
@@ -1390,6 +1459,13 @@ public class PocketTest {
     }
     assertEquals(36, db.list().size());
     assertEquals(15, db.list().stream().filter(s -> s.mime.equals("image/gif")).count());
+    for (Sticker sticker : db.list()) {
+      if (sticker.mime.equals("image/gif")) {
+        checkGifDelivery(
+            GifProvider.clip(app, sticker),
+            Files.readAllBytes(album.file(ContentUris.parseId(sticker.uri)).toPath()));
+      }
+    }
     assertEquals(1, Tags.filter(db.list(), "粉发 冒爱心").size());
     assertEquals(1, Tags.filter(db.list(), "蓝发 摸头").size());
     ShadowSettings.setCanDrawOverlays(true);
