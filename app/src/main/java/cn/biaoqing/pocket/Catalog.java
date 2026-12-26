@@ -90,8 +90,7 @@ final class Catalog extends SQLiteOpenHelper {
                 c.getString(c.getColumnIndexOrThrow("tags")),
                 c.getString(c.getColumnIndexOrThrow("mime")),
                 c.getString(c.getColumnIndexOrThrow("digest")),
-                c.getLong(c.getColumnIndexOrThrow("uses")),
-                c.getLong(c.getColumnIndexOrThrow("last_used"))));
+                c.getLong(c.getColumnIndexOrThrow("uses"))));
       }
     }
     List<Sticker> available = new ArrayList<>();

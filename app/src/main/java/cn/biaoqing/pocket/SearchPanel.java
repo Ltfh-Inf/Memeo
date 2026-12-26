@@ -12,7 +12,6 @@ import android.view.*;
 import android.view.inputmethod.*;
 import android.widget.*;
 import java.util.*;
-import java.util.stream.Collectors;
 
 final class SearchPanel extends LinearLayout {
   private final Ui ui;
@@ -23,7 +22,7 @@ final class SearchPanel extends LinearLayout {
   final LinearLayout chips;
   private final HorizontalScrollView strip;
 
-  private List<Sticker> all = Collections.emptyList(), recent = Collections.emptyList();
+  private List<Sticker> all = Collections.emptyList();
   private final Set<String> selected = new LinkedHashSet<>();
   private final boolean compact;
   private boolean loaded, observing;
@@ -229,21 +228,11 @@ final class SearchPanel extends LinearLayout {
           try {
             List<Sticker> list = compact ? pocket.catalog.byUsage() : pocket.catalog.list();
             List<String> common = Tags.common(list, compact);
-            // Stable sorting keeps never-used entries in descending album ID order.
-            // Keep the original usage order for matching search results.
-            List<Sticker> latest =
-                compact
-                    ? list.stream()
-                        .sorted(Comparator.comparingLong((Sticker s) -> s.lastUsed).reversed())
-                        .limit(StickerGrid.PAGE_SIZE)
-                        .collect(Collectors.toList())
-                    : Collections.emptyList();
             pocket.main.post(
                 () -> {
                   if (request != version) return;
                   grid.setStale(false);
                   all = list;
-                  recent = latest;
                   loaded = true;
                   failed = false;
                   buildTags(common);
@@ -254,7 +243,7 @@ final class SearchPanel extends LinearLayout {
                 () -> {
                   if (request != version) return;
                   failed = true;
-                  all = recent = Collections.emptyList();
+                  all = Collections.emptyList();
                   loaded = true;
                   buildTags(Collections.emptyList());
                   filter(false);
@@ -298,7 +287,9 @@ final class SearchPanel extends LinearLayout {
     if (!loaded) return;
     String words = query.getText().toString();
     List<Sticker> results =
-        compact && Tags.split(words).isEmpty() ? recent : Tags.filter(all, words);
+        compact && Tags.split(words).isEmpty()
+            ? all.subList(0, Math.min(all.size(), StickerGrid.PAGE_SIZE))
+            : Tags.filter(all, words);
     String prefix = query.length() > 0 ? "匹配 " : "全部 ";
     if (!compact)
       count.setText(

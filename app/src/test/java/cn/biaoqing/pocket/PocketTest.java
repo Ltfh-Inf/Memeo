@@ -463,7 +463,7 @@ public class PocketTest {
   @Test
   public void gifDragPreservesUriAndMime() throws Exception {
     try (DragCase t = new DragCase()) {
-      Sticker gif = new Sticker(t.sticker.uri, "猫", "image/gif", t.sticker.digest, 0, 0);
+      Sticker gif = new Sticker(t.sticker.uri, "猫", "image/gif", t.sticker.digest, 0);
       int[] attempts = {0};
       PictureDrag drag =
           new PictureDrag(
@@ -556,11 +556,12 @@ public class PocketTest {
   }
 
   @Test
-  public void recentSendsComeFirstThenLatestSavedWithoutDuplicates() throws Exception {
+  public void favoritesRankByUsageThenRecencyAndFillWithLatestSaves() throws Exception {
     addBatch(17);
     db.getWritableDatabase().execSQL("UPDATE tagged SET uses=20,last_used=100 WHERE id=1");
     db.getWritableDatabase().execSQL("UPDATE tagged SET uses=1,last_used=200 WHERE id=2");
     db.getWritableDatabase().execSQL("UPDATE tagged SET uses=3,last_used=300 WHERE id=3");
+    db.getWritableDatabase().execSQL("UPDATE tagged SET uses=1,last_used=400 WHERE id=4");
     album.rows.get(3L).put("is_trashed", 1);
     ShadowSettings.setCanDrawOverlays(true);
     var helper = Robolectric.buildService(BubbleService.class).create();
@@ -570,7 +571,7 @@ public class PocketTest {
     SearchPanel panel = org.robolectric.util.ReflectionHelpers.getField(service, "panel");
     StickerGrid grid = panel.grid;
     waitFor(() -> allLoaded(grid, 12));
-    long[] expected = {2, 1, 17, 16, 15, 14, 13, 12, 11, 10, 9, 8};
+    long[] expected = {1, 4, 2, 17, 16, 15, 14, 13, 12, 11, 10, 9};
     for (int i = 0; i < 12; i++) assertEquals(expected[i], grid.getItemIdAtPosition(i));
     assertFalse(grid.pager.isShown());
     panel.query.setText("猫猫");
@@ -579,6 +580,27 @@ public class PocketTest {
     panel.query.setText("");
     waitFor(() -> allLoaded(grid, 12) && !grid.pager.isShown());
     for (int i = 0; i < 12; i++) assertEquals(expected[i], grid.getItemIdAtPosition(i));
+    helper.destroy();
+  }
+
+  @Test
+  public void favoritesExcludeRecentLowUseImagesButSearchStillFindsThem() throws Exception {
+    addBatch(17);
+    db.getWritableDatabase().execSQL("UPDATE tagged SET uses=id,last_used=100-id");
+    ShadowSettings.setCanDrawOverlays(true);
+    var helper = Robolectric.buildService(BubbleService.class).create();
+    BubbleService service = helper.get();
+    service.onStartCommand(new Intent(), 0, 0);
+    service.expand();
+    SearchPanel panel = org.robolectric.util.ReflectionHelpers.getField(service, "panel");
+    StickerGrid grid = panel.grid;
+    waitFor(() -> allLoaded(grid, 12));
+    assertEquals(12, grid.getCount());
+    for (int i = 0; i < 12; i++) assertEquals(17 - i, grid.getItemIdAtPosition(i));
+    assertFalse(grid.pager.isShown());
+    panel.query.setText("抱抱");
+    waitFor(() -> allLoaded(grid, 1));
+    assertEquals(1, grid.getItemIdAtPosition(0));
     helper.destroy();
   }
 
@@ -930,7 +952,7 @@ public class PocketTest {
     assertTrue(overlay.chips.isShown());
     assertFalse(quick.canScrollVertically(1));
     assertSimple(overlay);
-    screenshot(overlay.getRootView(), "recent12");
+    screenshot(overlay.getRootView(), "frequent12");
     openResults(overlay);
     assertEquals(12, quick.getCount());
     overlay.query.setText("动图");
