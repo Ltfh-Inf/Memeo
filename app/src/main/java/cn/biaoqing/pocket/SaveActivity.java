@@ -291,7 +291,8 @@ public final class SaveActivity extends Screen {
             else inserted = pocket.catalog.save(image, words, note);
             if (image != null) image.close();
             pocket.changed();
-            String msg = editing != null ? "表情信息已更新" : inserted ? "已保存到「表情包」相册" : "图片已存在，已覆盖标签和描述";
+            String msg =
+                editing != null ? "表情信息已更新" : inserted ? "已保存到「memeo」相册" : "图片已存在，已覆盖标签和描述";
             pocket.main.post(
                 () -> {
                   if (!isDestroyed()) {

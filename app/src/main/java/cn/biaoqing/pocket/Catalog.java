@@ -17,7 +17,9 @@ final class Catalog extends SQLiteOpenHelper {
       Build.VERSION.SDK_INT >= 29
           ? MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
           : MediaStore.Images.Media.EXTERNAL_CONTENT_URI;
-  static final String DIRECTORY = Environment.DIRECTORY_PICTURES + "/表情包/";
+  private static final String FOLDER = "memeo";
+  static final String DIRECTORY = Environment.DIRECTORY_PICTURES + "/" + FOLDER + "/";
+  private static final String LOCATION = Build.VERSION.SDK_INT >= 29 ? RELATIVE_PATH : DATA;
   private final ContentResolver resolver;
 
   Catalog(Context app) {
@@ -106,10 +108,15 @@ final class Catalog extends SQLiteOpenHelper {
       String where =
           _ID + " IN (" + String.join(",", Collections.nCopies(ids.length, "?")) + ")" + visible();
       Map<Long, String> live = new HashMap<>();
-      try (Cursor c = resolver.query(ALBUM, new String[] {_ID, DISPLAY_NAME}, where, ids, null)) {
+      try (Cursor c =
+          resolver.query(ALBUM, new String[] {_ID, DISPLAY_NAME, LOCATION}, where, ids, null)) {
         if (c == null) throw new IllegalStateException("无法访问系统相册");
         int name = c.getColumnIndex(DISPLAY_NAME);
-        while (c.moveToNext()) live.put(c.getLong(0), name < 0 ? null : c.getString(name));
+        int location = c.getColumnIndexOrThrow(LOCATION);
+        while (c.moveToNext()) {
+          if (inStickerAlbum(c.getString(location)))
+            live.put(c.getLong(0), name < 0 ? null : c.getString(name));
+        }
       }
       for (Sticker s : chunk) {
         long key = id(s.uri);
@@ -125,11 +132,11 @@ final class Catalog extends SQLiteOpenHelper {
     try (Cursor c =
         resolver.query(
             ALBUM,
-            new String[] {_ID},
+            new String[] {_ID, LOCATION},
             _ID + "=?" + visible(),
             new String[] {"" + id(s.uri)},
             null)) {
-      if (c == null || !c.moveToFirst()) return false;
+      if (c == null || !c.moveToFirst() || !inStickerAlbum(c.getString(1))) return false;
       try (ParcelFileDescriptor file = resolver.openFileDescriptor(s.uri, "r")) {
         return file != null;
       }
@@ -160,15 +167,19 @@ final class Catalog extends SQLiteOpenHelper {
     FAILED
   }
 
-  private static boolean inStickerAlbum(String location) throws IOException {
+  private static boolean inStickerAlbum(String location) {
     if (location == null || location.isEmpty()) return false;
     if (Build.VERSION.SDK_INT >= 29) {
-      return DIRECTORY.equals(location) || DIRECTORY.equals(location + "/");
+      String path = location.endsWith("/") ? location : location + "/";
+      return DIRECTORY.equals(path);
     }
-    File folder =
-        new File(
-            Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), "表情包");
-    return folder.getCanonicalFile().equals(new File(location).getCanonicalFile().getParentFile());
+    try {
+      File pictures = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES);
+      File parent = new File(location).getCanonicalFile().getParentFile();
+      return new File(pictures, FOLDER).getCanonicalFile().equals(parent);
+    } catch (IOException unavailable) {
+      return false;
+    }
   }
 
   // Only the exact registered copy may be removed. Never follow a matching digest to another URI.
@@ -179,12 +190,11 @@ final class Catalog extends SQLiteOpenHelper {
     if (DatabaseUtils.queryNumEntries(db, "tagged", row, identity) != 1)
       return DeleteResult.CHANGED;
 
-    String column = Build.VERSION.SDK_INT >= 29 ? RELATIVE_PATH : DATA;
     String location, name;
     try (Cursor c =
-        resolver.query(sticker.uri, new String[] {column, DISPLAY_NAME}, null, null, null)) {
+        resolver.query(sticker.uri, new String[] {LOCATION, DISPLAY_NAME}, null, null, null)) {
       if (c == null || !c.moveToFirst()) return DeleteResult.CHANGED;
-      location = c.getString(c.getColumnIndexOrThrow(column));
+      location = c.getString(c.getColumnIndexOrThrow(LOCATION));
       name = c.getString(c.getColumnIndexOrThrow(DISPLAY_NAME));
     }
     if (!inStickerAlbum(location)) return DeleteResult.OUTSIDE_ALBUM;
@@ -201,7 +211,7 @@ final class Catalog extends SQLiteOpenHelper {
       int removed =
           resolver.delete(
               sticker.uri,
-              column + "=? AND " + DISPLAY_NAME + "=?" + visible(),
+              LOCATION + "=? AND " + DISPLAY_NAME + "=?" + visible(),
               new String[] {location, name});
       if (removed != 1) return DeleteResult.FAILED;
       db.setTransactionSuccessful();
@@ -246,7 +256,8 @@ final class Catalog extends SQLiteOpenHelper {
     } else {
       File parent =
           new File(
-              Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), "表情包");
+              Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES),
+              FOLDER);
       if (!parent.isDirectory() && !parent.mkdirs()) throw new IOException("无法创建相册");
       meta.put(DATA, new File(parent, name).getPath());
     }

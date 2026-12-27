@@ -57,10 +57,16 @@ public class PocketTest {
     db.close();
   }
 
+  private Uri addAlbumEntry() {
+    ContentValues values = new ContentValues();
+    values.put("relative_path", Catalog.DIRECTORY);
+    return album.insert(Catalog.ALBUM, values);
+  }
+
   @Test
   public void mergeAcrossPages() throws Exception {
     for (int i = 0; i < 603; i++) {
-      Uri uri = album.insert(Catalog.ALBUM, new ContentValues());
+      Uri uri = addAlbumEntry();
       db.getWritableDatabase()
           .execSQL(
               "insert into tagged(id,digest,tags,mime) values(?,?,?,?)",
@@ -117,7 +123,7 @@ public class PocketTest {
       assertFalse(db.save(image, "猫猫，开心", ""));
     }
     assertEquals(1, album.rows.size());
-    assertEquals("Pictures/表情包/", album.rows.get(1L).getAsString("relative_path"));
+    assertEquals("Pictures/memeo/", album.rows.get(1L).getAsString("relative_path"));
     assertEquals("0", album.rows.get(1L).getAsString("is_pending"));
     assertArrayEquals(png, Files.readAllBytes(album.file(1).toPath()));
     assertEquals(1, db.list().size());
@@ -129,7 +135,7 @@ public class PocketTest {
     assertEquals("Hi 猫猫 爱莉希雅", db.list().get(0).tags);
     assertEquals(1, Tags.filter(db.list(), "hI 猫").size());
     assertEquals(0, Tags.filter(db.list(), "png").size());
-    album.insert(Catalog.ALBUM, new ContentValues());
+    addAlbumEntry();
     assertEquals(1, db.list().size());
     album.rows.get(1L).put("is_trashed", 1);
     assertTrue(db.list().isEmpty());
@@ -185,8 +191,12 @@ public class PocketTest {
   public void deleteRefusesAMovedRenamedOrReplacedPhoto() throws Exception {
     Sticker saved = savedSticker();
     ContentValues row = album.rows.get(1L);
-    for (String location : new String[] {"Pictures/表情包备份/", "Pictures/表情包/子目录/", "DCIM/", ""}) {
+    for (String location :
+        new String[] {"Pictures/memeo2/", "Pictures/memeo/sub/", "Pictures/Memeo/", "DCIM/", ""}) {
       row.put("relative_path", location);
+      assertTrue(db.list().isEmpty());
+      assertTrue(db.byUsage().isEmpty());
+      assertFalse(db.exists(saved));
       assertEquals(Catalog.DeleteResult.OUTSIDE_ALBUM, db.delete(saved));
     }
     row.put("relative_path", Catalog.DIRECTORY);
@@ -206,6 +216,8 @@ public class PocketTest {
     album.moveBeforeDelete = true;
     assertEquals(Catalog.DeleteResult.FAILED, db.delete(saved));
     assertTrue(album.file(1).exists());
+    assertTrue(db.byUsage().isEmpty());
+    album.rows.get(1L).put("relative_path", Catalog.DIRECTORY);
     Sticker kept = db.byUsage().get(0);
     assertEquals("猫", kept.tags);
     assertEquals("打盹", kept.description);
@@ -359,7 +371,7 @@ public class PocketTest {
   }
 
   @Test
-  public void batchContinuesAfterMovedFileAndKeepsOnlyTheFailureSelected() throws Exception {
+  public void batchContinuesAfterChangedFileAndKeepsOnlyTheFailureSelected() throws Exception {
     saveDifferentPictures(3);
     try (var controller = Robolectric.buildActivity(MainActivity.class).setup().visible()) {
       MainActivity home = controller.get();
@@ -370,7 +382,7 @@ public class PocketTest {
       tapItem(grid, 1);
       tapItem(grid, 2);
       home.findViewById(R.id.delete_selection).performClick();
-      album.rows.get(2L).put("relative_path", "DCIM/");
+      Files.write(album.file(2).toPath(), png);
       AlertDialog dialog = ShadowAlertDialog.getLatestAlertDialog();
       dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
       waitFor(() -> !dialog.isShowing() && allLoaded(grid, 1));
@@ -487,7 +499,7 @@ public class PocketTest {
       old.execSQL("INSERT INTO tagged VALUES(1,'legacy','老标签','image/png',17,321)");
       old.setVersion(2);
     }
-    album.insert(Catalog.ALBUM, new ContentValues());
+    addAlbumEntry();
     Files.write(album.file(1).toPath(), png);
     Sticker old = db.list().get(0);
     assertEquals("老标签", old.tags);
@@ -2217,7 +2229,7 @@ public class PocketTest {
 
   private void addBatch(int size) throws Exception {
     for (int i = 1; i <= size; i++) {
-      Uri uri = album.insert(Catalog.ALBUM, new ContentValues());
+      Uri uri = addAlbumEntry();
       long id = ContentUris.parseId(uri);
       Files.write(album.file(id).toPath(), png);
       db.getWritableDatabase()
@@ -2237,7 +2249,7 @@ public class PocketTest {
       old.execSQL("INSERT INTO tagged VALUES(1,'legacy','老图','image/png')");
       old.setVersion(1);
     }
-    Uri first = album.insert(Catalog.ALBUM, new ContentValues());
+    Uri first = addAlbumEntry();
     Files.write(album.file(1).toPath(), png);
     addBatch(7);
     List<Sticker> list = db.byUsage();
@@ -2568,6 +2580,8 @@ public class PocketTest {
               assertEquals(digest, incoming.digest);
               assertEquals("", description);
               assertTrue(db.save(incoming, tags, description));
+              assertEquals(
+                  "Pictures/memeo/", album.rows.get((long) index).getAsString("relative_path"));
               assertArrayEquals(
                   Files.readAllBytes(new File("../../表情", name).toPath()),
                   Files.readAllBytes(album.file(index).toPath()));
