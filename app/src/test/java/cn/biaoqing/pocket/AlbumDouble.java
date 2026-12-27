@@ -15,6 +15,8 @@ public final class AlbumDouble extends ContentProvider {
   final AtomicInteger albumQueries = new AtomicInteger();
   long next = 1;
   boolean failPublish;
+  boolean denyDelete;
+  boolean moveBeforeDelete;
 
   void install(Pocket pocket) {
     ProviderInfo info = new ProviderInfo();
@@ -56,7 +58,17 @@ public final class AlbumDouble extends ContentProvider {
 
   @Override
   public int delete(Uri uri, String where, String[] args) {
+    if (denyDelete) throw new SecurityException("No write access");
     long id = ContentUris.parseId(uri);
+    ContentValues row = rows.get(id);
+    if (row == null) return 0;
+    if (moveBeforeDelete) row.put("relative_path", "Pictures/Elsewhere/");
+    if (where != null) {
+      if (!where.startsWith("relative_path=? AND _display_name=?"))
+        throw new AssertionError("Unexpected deletion filter");
+      if (!args[0].equals(row.getAsString("relative_path"))
+          || !args[1].equals(row.getAsString("_display_name"))) return 0;
+    }
     file(id).delete();
     return rows.remove(id) == null ? 0 : 1;
   }

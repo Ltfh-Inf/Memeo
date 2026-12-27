@@ -6,6 +6,7 @@ import static cn.biaoqing.pocket.Ui.*;
 import android.content.*;
 import android.database.ContentObserver;
 import android.graphics.*;
+import android.net.Uri;
 import android.os.*;
 import android.provider.MediaStore;
 import android.view.*;
@@ -69,7 +70,7 @@ final class SearchPanel extends LinearLayout {
     ui = new Ui(c);
     pocket = Pocket.get(c);
     compact = c instanceof BubbleService;
-    if (compact) setFocusableInTouchMode(true);
+    setFocusableInTouchMode(true);
     setOrientation(VERTICAL);
     observer =
         new ContentObserver(pocket.main) {
@@ -146,8 +147,19 @@ final class SearchPanel extends LinearLayout {
       ui.block(this, count, ui.dp(33));
     }
     grid = new StickerGrid(c);
-    if (!compact)
-      grid.setOnItemClickListener((p, v, i, id) -> edit((Sticker) grid.getItemAtPosition(i)));
+    if (c instanceof MainActivity home) {
+      grid.setOnItemClickListener(
+          (p, v, i, id) -> {
+            if (!home.selecting()) edit((Sticker) grid.getItemAtPosition(i));
+            else if (grid.showsItem(v, i, id))
+              home.toggleSelection((Sticker) grid.getItemAtPosition(i));
+          });
+      grid.setOnItemLongClickListener(
+          (p, v, i, id) -> {
+            if (grid.showsItem(v, i, id)) home.toggleSelection((Sticker) grid.getItemAtPosition(i));
+            return true;
+          });
+    }
     FrameLayout body = new FrameLayout(c);
     body.addView(grid);
     body.addView(empty);
@@ -181,7 +193,7 @@ final class SearchPanel extends LinearLayout {
           boolean ok = pocket.catalog.exists(s);
           pocket.main.post(
               () -> {
-                if (!isAttachedToWindow()) return;
+                if (!isAttachedToWindow() || grid.selecting()) return;
                 if (ok) getContext().startActivity(SaveActivity.editIntent(getContext(), s));
                 else {
                   ui.toast("这张图片已移除");
@@ -239,6 +251,7 @@ final class SearchPanel extends LinearLayout {
                   all = list;
                   loaded = true;
                   failed = false;
+                  if (getContext() instanceof MainActivity home) home.reconcileSelection(list);
                   buildTags(common);
                   filter(false);
                 });
@@ -288,14 +301,25 @@ final class SearchPanel extends LinearLayout {
     }
   }
 
+  void showSelection(Set<Uri> checked) {
+    grid.showSelection(checked);
+    if (loaded) updateCount(grid.getCount());
+  }
+
+  private void updateCount(int size) {
+    String prefix = query.length() > 0 ? "匹配 " : "全部 ";
+    String hint =
+        grid.selecting()
+            ? (query.length() > 0 ? "  ·  切换搜索保留已选项" : "  ·  点图勾选或取消")
+            : (size == 0 ? "" : "  ·  点图编辑，长按多选");
+    count.setText(failed ? "相册不可用" : prefix + size + " 张" + hint);
+  }
+
   private void filter(boolean top) {
     if (!loaded) return;
     String words = query.getText().toString();
     List<Sticker> results = Tags.filter(all, words);
-    String prefix = query.length() > 0 ? "匹配 " : "全部 ";
-    if (!compact)
-      count.setText(
-          failed ? "相册不可用" : prefix + results.size() + " 张" + (all.isEmpty() ? "" : "  ·  点图编辑"));
+    if (!compact) updateCount(results.size());
     else if (top) tapHint(null);
     empty.setText(
         failed

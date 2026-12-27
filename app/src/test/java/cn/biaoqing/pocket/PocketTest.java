@@ -20,6 +20,7 @@ import org.junit.*;
 import org.junit.runner.RunWith;
 import org.robolectric.*;
 import org.robolectric.annotation.*;
+import org.robolectric.shadows.ShadowAlertDialog;
 import org.robolectric.shadows.ShadowSettings;
 import org.robolectric.util.ReflectionHelpers;
 
@@ -137,6 +138,312 @@ public class PocketTest {
     album.delete(s.uri, null, null);
     assertTrue(db.list().isEmpty());
     assertFalse(db.exists(s));
+  }
+
+  @Test
+  public void deletingTheManagedCopyKeepsOriginalAndUnregisteredFiles() throws Exception {
+    ContentValues source = new ContentValues();
+    source.put("relative_path", "Pictures/Downloads/");
+    source.put("mime_type", "image/png");
+    Uri original = album.insert(Catalog.ALBUM, source);
+    Files.write(album.file(1).toPath(), png);
+    try (Incoming item = Incoming.open(app, original)) {
+      db.save(item, "猫", "猫咪打盹");
+    }
+    Sticker saved = db.list().get(0);
+    db.recordUse(saved);
+    assertEquals(2, ContentUris.parseId(saved.uri));
+    Uri unrelated = album.insert(Catalog.ALBUM, album.rows.get(2L));
+    Files.write(album.file(3).toPath(), png);
+    Sticker unregistered = new Sticker(unrelated, "", "", saved.mime, saved.digest, 0);
+    unregistered.displayName = saved.displayName;
+    assertEquals(Catalog.DeleteResult.CHANGED, db.delete(unregistered));
+    assertEquals(Catalog.DeleteResult.DELETED, db.delete(saved));
+    assertEquals(Catalog.DeleteResult.CHANGED, db.delete(saved));
+    assertFalse(album.file(2).exists());
+    assertEquals(Set.of(1L, 3L), album.rows.keySet());
+    assertArrayEquals(png, Files.readAllBytes(album.file(1).toPath()));
+    assertArrayEquals(png, Files.readAllBytes(album.file(3).toPath()));
+    assertEquals(
+        0, android.database.DatabaseUtils.queryNumEntries(db.getReadableDatabase(), "tagged"));
+    assertTrue(db.list().isEmpty());
+    assertTrue(db.byUsage().isEmpty());
+    try (Incoming item = Incoming.open(app, original)) {
+      assertTrue(db.save(item, "", "重新添加"));
+    }
+    assertEquals(0, db.byUsage().get(0).uses);
+  }
+
+  private Sticker savedSticker() throws Exception {
+    try (Incoming item = image()) {
+      db.save(item, "猫", "打盹");
+    }
+    return db.list().get(0);
+  }
+
+  @Test
+  public void deleteRefusesAMovedRenamedOrReplacedPhoto() throws Exception {
+    Sticker saved = savedSticker();
+    ContentValues row = album.rows.get(1L);
+    for (String location : new String[] {"Pictures/表情包备份/", "Pictures/表情包/子目录/", "DCIM/", ""}) {
+      row.put("relative_path", location);
+      assertEquals(Catalog.DeleteResult.OUTSIDE_ALBUM, db.delete(saved));
+    }
+    row.put("relative_path", Catalog.DIRECTORY);
+    row.put("_display_name", "other.png");
+    assertEquals(Catalog.DeleteResult.CHANGED, db.delete(saved));
+    row.put("_display_name", saved.displayName);
+    Files.write(album.file(1).toPath(), new byte[] {9, 8, 7});
+    assertEquals(Catalog.DeleteResult.CHANGED, db.delete(saved));
+    assertArrayEquals(new byte[] {9, 8, 7}, Files.readAllBytes(album.file(1).toPath()));
+    assertEquals(1, db.list().size());
+  }
+
+  @Test
+  public void movingDuringDeleteRollsBackTagsAndUsage() throws Exception {
+    Sticker saved = savedSticker();
+    db.recordUse(saved);
+    album.moveBeforeDelete = true;
+    assertEquals(Catalog.DeleteResult.FAILED, db.delete(saved));
+    assertTrue(album.file(1).exists());
+    Sticker kept = db.byUsage().get(0);
+    assertEquals("猫", kept.tags);
+    assertEquals("打盹", kept.description);
+    assertEquals(1, kept.uses);
+  }
+
+  @Test
+  public void editDeleteCanCancelOrRetryAfterPermissionFailure() throws Exception {
+    Intent edit = SaveActivity.editIntent(app, savedSticker());
+    try (var controller = Robolectric.buildActivity(SaveActivity.class, edit).setup().visible()) {
+      SaveActivity activity = controller.get();
+      View delete = activity.findViewById(R.id.delete_sticker);
+      waitFor(delete::isEnabled);
+      delete.performClick();
+      AlertDialog first = ShadowAlertDialog.getLatestAlertDialog();
+      first.getButton(AlertDialog.BUTTON_NEGATIVE).performClick();
+      waitFor(() -> !first.isShowing());
+      assertEquals(1, db.list().size());
+      assertFalse(activity.isFinishing());
+      album.denyDelete = true;
+      delete.performClick();
+      AlertDialog retry = ShadowAlertDialog.getLatestAlertDialog();
+      assertTrue(retry.isShowing());
+      retry.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+      waitFor(() -> !retry.isShowing());
+      assertFalse(activity.isFinishing());
+      assertEquals("打盹", db.list().get(0).description);
+      assertTrue(album.file(1).exists());
+      album.denyDelete = false;
+      delete.performClick();
+      ShadowAlertDialog.getLatestAlertDialog()
+          .getButton(AlertDialog.BUTTON_POSITIVE)
+          .performClick();
+      waitFor(activity::isFinishing);
+      assertTrue(db.list().isEmpty());
+      assertFalse(album.file(1).exists());
+    }
+  }
+
+  @Test
+  public void longPressFromHomeConfirmsDeletionAndRefreshesResults() throws Exception {
+    Sticker saved = savedSticker();
+    try (FloatingIcon icon = new FloatingIcon();
+        var controller = Robolectric.buildActivity(MainActivity.class).setup().visible()) {
+      icon.host.expand();
+      SearchPanel floating = ReflectionHelpers.getField(icon.host, "panel");
+      waitFor(() -> floating.grid.getCount() == 1);
+      assertNull(floating.grid.getOnItemLongClickListener());
+      assertTrue(tagLabels(floating).contains("猫"));
+      View root = controller.get().findViewById(android.R.id.content);
+      SearchPanel panel = find(root, SearchPanel.class, null);
+      GridView grid = panel.grid;
+      panel.query.setText("打盹");
+      waitFor(() -> allLoaded(grid, 1));
+      assertTrue(grid.isLongClickable());
+      beginSelection(grid, 0);
+      assertTrue(controller.get().selecting());
+      assertFalse(root.findViewById(R.id.add_sticker).isShown());
+      assertTrue(root.findViewById(R.id.delete_selection).isShown());
+      root.findViewById(R.id.delete_selection).performClick();
+      AlertDialog dialog = ShadowAlertDialog.getLatestAlertDialog();
+      ImageView preview = dialog.findViewById(R.id.delete_preview);
+      waitFor(() -> preview.getDrawable() != null);
+      assertEquals(saved.uri.toString(), preview.getTag());
+      assertTrue(db.exists(saved));
+      dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+      waitFor(() -> grid.getCount() == 0 && panel.empty.isShown());
+      waitFor(() -> floating.grid.getCount() == 0 && floating.empty.isShown());
+      assertTrue(root.findViewById(R.id.add_sticker).isShown());
+      assertTrue(tagLabels(floating).isEmpty());
+      assertEquals("打盹", panel.query.getText().toString());
+      assertFalse(album.file(1).exists());
+      assertTrue(db.byUsage().isEmpty());
+    }
+  }
+
+  private void beginSelection(GridView grid, int i) {
+    assertTrue(
+        grid.getOnItemLongClickListener()
+            .onItemLongClick(
+                grid,
+                grid.getChildAt(i - grid.getFirstVisiblePosition()),
+                i,
+                grid.getItemIdAtPosition(i)));
+  }
+
+  private void tapItem(GridView grid, int i) {
+    assertTrue(
+        grid.performItemClick(
+            grid.getChildAt(i - grid.getFirstVisiblePosition()), i, grid.getItemIdAtPosition(i)));
+  }
+
+  private void saveDifferentPictures(int count) throws Exception {
+    for (int i = 1; i <= count; i++) {
+      Bitmap picture = Bitmap.createBitmap(40, 40, Bitmap.Config.ARGB_8888);
+      picture.eraseColor(Color.rgb(i, 100, 230));
+      ByteArrayOutputStream data = new ByteArrayOutputStream();
+      picture.compress(Bitmap.CompressFormat.PNG, 100, data);
+      try (Incoming item = Incoming.read(app, new ByteArrayInputStream(data.toByteArray()))) {
+        db.save(item, "图" + i, "小猫");
+      }
+    }
+  }
+
+  @Test
+  public void batchDeleteAcrossSearchesKeepsUncheckedPicturesAndCancelKeepsSelection()
+      throws Exception {
+    saveDifferentPictures(4);
+    try (var controller = Robolectric.buildActivity(MainActivity.class).setup().visible()) {
+      MainActivity home = controller.get();
+      View root = home.findViewById(android.R.id.content);
+      SearchPanel panel = find(root, SearchPanel.class, null);
+      GridView grid = panel.grid;
+      TextView count = home.findViewById(R.id.selection_count);
+      waitFor(() -> allLoaded(grid, 4));
+      beginSelection(grid, 0);
+      assertEquals("已选 1 张", count.getText().toString());
+      tapItem(grid, 1);
+      tapItem(grid, 2);
+      tapItem(grid, 1);
+      assertEquals("已选 2 张", count.getText().toString());
+      assertNotNull(grid.getChildAt(0).getForeground());
+      assertNull(grid.getChildAt(1).getForeground());
+      assertNull(Shadows.shadowOf(home).peekNextStartedActivity());
+      panel.query.setText("图1");
+      waitFor(() -> allLoaded(grid, 1));
+      assertNull(grid.getChildAt(0).getForeground());
+      tapItem(grid, 0);
+      assertEquals("已选 3 张", count.getText().toString());
+      root.findViewById(R.id.delete_selection).performClick();
+      AlertDialog first = ShadowAlertDialog.getLatestAlertDialog();
+      GridView review = first.findViewById(R.id.delete_preview);
+      waitFor(() -> allLoaded(review, 3));
+      assertEquals(4, review.getItemIdAtPosition(0));
+      assertEquals(2, review.getItemIdAtPosition(1));
+      assertEquals(1, review.getItemIdAtPosition(2));
+      first.getButton(AlertDialog.BUTTON_NEGATIVE).performClick();
+      waitFor(() -> !first.isShowing());
+      assertEquals(4, db.list().size());
+      assertTrue(home.selecting());
+      root.findViewById(R.id.delete_selection).performClick();
+      ShadowAlertDialog.getLatestAlertDialog()
+          .getButton(AlertDialog.BUTTON_POSITIVE)
+          .performClick();
+      waitFor(() -> !home.selecting() && grid.getCount() == 0);
+      assertEquals(Set.of(3L), album.rows.keySet());
+      assertEquals("图3", db.list().get(0).tags);
+      assertTrue(album.file(3).exists());
+      assertEquals("图1", panel.query.getText().toString());
+    }
+  }
+
+  @Test
+  public void batchContinuesAfterMovedFileAndKeepsOnlyTheFailureSelected() throws Exception {
+    saveDifferentPictures(3);
+    try (var controller = Robolectric.buildActivity(MainActivity.class).setup().visible()) {
+      MainActivity home = controller.get();
+      GridView grid = find(home.findViewById(android.R.id.content), GridView.class, null);
+      TextView count = home.findViewById(R.id.selection_count);
+      waitFor(() -> allLoaded(grid, 3));
+      beginSelection(grid, 0);
+      tapItem(grid, 1);
+      tapItem(grid, 2);
+      home.findViewById(R.id.delete_selection).performClick();
+      album.rows.get(2L).put("relative_path", "DCIM/");
+      AlertDialog dialog = ShadowAlertDialog.getLatestAlertDialog();
+      dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+      waitFor(() -> !dialog.isShowing() && allLoaded(grid, 1));
+      assertEquals("已选 1 张", count.getText().toString());
+      assertNotNull(grid.getChildAt(0).getForeground());
+      assertEquals(Set.of(2L), album.rows.keySet());
+      assertTrue(album.file(2).exists());
+      assertEquals("图2", db.list().get(0).tags);
+      home.onBackPressed();
+      assertFalse(home.selecting());
+      assertFalse(home.isFinishing());
+      assertFalse(grid.getChildAt(0).findViewById(R.id.selection_mark).isShown());
+    }
+  }
+
+  @Test
+  public void largeReviewScrollsToLastChosenImageAndCanBeCancelled() throws Exception {
+    addBatch(9);
+    try (var controller = Robolectric.buildActivity(MainActivity.class).setup().visible()) {
+      MainActivity home = controller.get();
+      GridView grid = find(home.findViewById(android.R.id.content), GridView.class, null);
+      waitFor(() -> allLoaded(grid, 9));
+      beginSelection(grid, 0);
+      for (int i = 1; i < 9; i++) tapItem(grid, i);
+      home.findViewById(R.id.delete_selection).performClick();
+      AlertDialog dialog = ShadowAlertDialog.getLatestAlertDialog();
+      GridView review = dialog.findViewById(R.id.delete_preview);
+      waitFor(() -> review.getCount() == 9 && review.canScrollList(1));
+      assertTrue(review.getLastVisiblePosition() < 8);
+      review.scrollListBy(review.getHeight());
+      waitFor(
+          () ->
+              review.getLastVisiblePosition() == 8
+                  && thumbnail(review.getChildAt(review.getChildCount() - 1)));
+      assertEquals(1, review.getItemIdAtPosition(8));
+      dialog.cancel();
+      waitFor(() -> !dialog.isShowing());
+      assertTrue(home.selecting());
+      for (int i = 8; i >= 0; i--) tapItem(grid, i);
+      assertFalse(home.selecting());
+      assertTrue(home.findViewById(R.id.add_sticker).isShown());
+      assertEquals(9, db.list().size());
+    }
+  }
+
+  @Test
+  public void checksFollowTheImageDuringScrollAndRefreshAndCancelDoesNotDelete() throws Exception {
+    addBatch(36);
+    try (var controller = Robolectric.buildActivity(MainActivity.class).setup().visible()) {
+      MainActivity home = controller.get();
+      SearchPanel panel = find(home.findViewById(android.R.id.content), SearchPanel.class, null);
+      GridView grid = panel.grid;
+      waitFor(
+          () -> grid.getCount() == 36 && grid.getChildCount() > 0 && thumbnail(grid.getChildAt(0)));
+      beginSelection(grid, 0);
+      grid.setSelection(35);
+      waitFor(
+          () ->
+              grid.getLastVisiblePosition() == 35
+                  && thumbnail(grid.getChildAt(grid.getChildCount() - 1)));
+      assertNull(grid.getChildAt(grid.getChildCount() - 1).getForeground());
+      tapItem(grid, 35);
+      album.rows.remove(36L);
+      panel.refresh();
+      waitFor(() -> grid.getCount() == 35 && grid.getLastVisiblePosition() == 34);
+      TextView count = home.findViewById(R.id.selection_count);
+      assertEquals("已选 1 张", count.getText().toString());
+      assertNotNull(grid.getChildAt(grid.getChildCount() - 1).getForeground());
+      home.findViewById(R.id.cancel_selection).performClick();
+      assertFalse(home.selecting());
+      assertEquals(35, db.list().size());
+      assertTrue(home.findViewById(R.id.add_sticker).isShown());
+    }
   }
 
   @Test
@@ -277,6 +584,7 @@ public class PocketTest {
     try (var controller = Robolectric.buildActivity(SaveActivity.class, share).setup().visible()) {
       SaveActivity activity = controller.get();
       View root = activity.findViewById(android.R.id.content);
+      assertNull(root.findViewById(R.id.delete_sticker));
       TextView save = find(root, TextView.class, "保存");
       EditText tags = activity.findViewById(R.id.sticker_tags);
       EditText note = activity.findViewById(R.id.sticker_description);
@@ -2377,6 +2685,26 @@ public class PocketTest {
       waitFor(() -> thumbnail(grid.getChildAt(6)));
       assertSimple(root);
       screenshot(root, "home");
+      waitFor(
+          () ->
+              thumbnail(grid.getChildAt(0))
+                  && thumbnail(grid.getChildAt(2))
+                  && thumbnail(grid.getChildAt(4))
+                  && thumbnail(grid.getChildAt(6)));
+      beginSelection(grid, 0);
+      tapItem(grid, 2);
+      tapItem(grid, 4);
+      tapItem(grid, 6);
+      Shadows.shadowOf(Looper.getMainLooper()).idleFor(150, TimeUnit.MILLISECONDS);
+      screenshot(root, "multi");
+      root.findViewById(R.id.delete_selection).performClick();
+      AlertDialog batch = ShadowAlertDialog.getLatestAlertDialog();
+      GridView review = batch.findViewById(R.id.delete_preview);
+      waitFor(() -> allLoaded(review, 4));
+      screenshot(batch.getWindow().getDecorView(), "multi-confirm");
+      batch.getButton(AlertDialog.BUTTON_NEGATIVE).performClick();
+      waitFor(() -> !batch.isShowing());
+      root.findViewById(R.id.cancel_selection).performClick();
       panel.query.setText("粉发");
       waitFor(
           () ->
@@ -2402,6 +2730,12 @@ public class PocketTest {
         note.setText("粉头发的女孩举起双手，眼睛里冒出爱心");
         Shadows.shadowOf(Looper.getMainLooper()).idleFor(150, TimeUnit.MILLISECONDS);
         screenshot(editRoot, "edit");
+        editRoot.findViewById(R.id.delete_sticker).performClick();
+        AlertDialog dialog = ShadowAlertDialog.getLatestAlertDialog();
+        ImageView picture = dialog.findViewById(R.id.delete_preview);
+        waitFor(() -> picture.getDrawable() != null && picture.getWidth() > 0);
+        screenshot(dialog.getWindow().getDecorView(), "delete-confirm");
+        dialog.getButton(AlertDialog.BUTTON_NEGATIVE).performClick();
       }
     }
   }

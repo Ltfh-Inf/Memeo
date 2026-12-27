@@ -13,10 +13,17 @@ import android.provider.Settings;
 import android.view.*;
 import android.widget.*;
 import java.io.InputStream;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Objects;
 
 public final class MainActivity extends Screen {
   private static final int PHOTO = 20, PACK = 21;
   private SearchPanel gallery;
+  private final LinkedHashMap<Uri, Sticker> checked = new LinkedHashMap<>();
+  private LinearLayout header, selectionBar;
+  private TextView selectionCount;
   private TextView toggle, state;
   private ImageButton add;
   private ProgressBar importProgress;
@@ -27,7 +34,8 @@ public final class MainActivity extends Screen {
   protected void onCreate(Bundle saved) {
     super.onCreate(saved);
     askingOverlay = saved != null && saved.getBoolean("asking");
-    LinearLayout root = ui.box(true), header = ui.box(false);
+    LinearLayout root = ui.box(true);
+    header = ui.box(false);
     header.addView(ui.logo(R.drawable.ic_meme_header), ui.dp(39), ui.dp(39));
     ui.gap(header, 8);
     TextView name = ui.text(getString(R.string.app_name), 22, INK, true);
@@ -47,6 +55,7 @@ public final class MainActivity extends Screen {
     settings.setId(R.id.open_settings);
     header.addView(settings, ui.dp(44), ui.dp(44));
     root.addView(header);
+    addSelectionBar(root);
     ui.gap(root, 15);
     LinearLayout banner = ui.box(false);
     banner.setBackground(ui.round(INK, 19));
@@ -68,8 +77,97 @@ public final class MainActivity extends Screen {
     screen.addView(root, MATCH_PARENT, MATCH_PARENT);
     addButton(screen);
     ui.root(this, screen);
-    status();
     if (saved != null) gallery.query.setText(saved.getString("q", ""));
+    if (getLastNonConfigurationInstance() instanceof List<?> retained) {
+      for (Object entry : retained) if (entry instanceof Sticker item) checked.put(item.uri, item);
+    }
+    updateSelection();
+  }
+
+  private void addSelectionBar(LinearLayout root) {
+    selectionBar = ui.box(false);
+    TextView cancel =
+        ui.button(getString(android.R.string.cancel), SOFT, INK, v -> cancelSelection());
+    cancel.setId(R.id.cancel_selection);
+    cancel.setMinWidth(ui.dp(81));
+    selectionBar.addView(cancel);
+    selectionCount = ui.text("", 18, INK, true);
+    selectionCount.setId(R.id.selection_count);
+    selectionCount.setGravity(Gravity.CENTER);
+    selectionCount.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+    ui.fill(selectionBar, selectionCount, WRAP_CONTENT);
+    TextView remove =
+        ui.button(
+            getString(R.string.delete_selection),
+            0xffffedf0,
+            0xffba3044,
+            v -> {
+              if (!selecting()) return;
+              gallery.dismissTyping();
+              confirmDelete(
+                  new ArrayList<>(checked.values()),
+                  removed -> {
+                    for (Sticker item : removed) checked.remove(item.uri);
+                    updateSelection();
+                  });
+            });
+    remove.setId(R.id.delete_selection);
+    remove.setMinWidth(ui.dp(81));
+    remove.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_trash, 0, 0, 0);
+    remove.setCompoundDrawablePadding(ui.dp(5));
+    selectionBar.addView(remove);
+    ui.block(root, selectionBar, ui.dp(50));
+  }
+
+  @Override
+  public Object onRetainNonConfigurationInstance() {
+    return selecting() ? new ArrayList<>(checked.values()) : null;
+  }
+
+  boolean selecting() {
+    return !checked.isEmpty();
+  }
+
+  void toggleSelection(Sticker item) {
+    if (!selecting()) gallery.dismissTyping();
+    if (checked.remove(item.uri) == null) checked.put(item.uri, item);
+    updateSelection();
+  }
+
+  // Only an album refresh can invalidate a selection. Searching merely hides some rows.
+  void reconcileSelection(List<Sticker> library) {
+    if (!selecting()) return;
+    int oldSize = checked.size();
+    java.util.Set<Uri> valid = new java.util.HashSet<>();
+    for (Sticker item : library) {
+      Sticker previous = checked.get(item.uri);
+      if (previous != null
+          && previous.digest.equals(item.digest)
+          && Objects.equals(previous.displayName, item.displayName)) valid.add(item.uri);
+    }
+    checked.keySet().retainAll(valid);
+    if (oldSize != checked.size()) updateSelection();
+  }
+
+  private void updateSelection() {
+    boolean active = selecting();
+    header.setVisibility(active ? View.GONE : View.VISIBLE);
+    selectionBar.setVisibility(active ? View.VISIBLE : View.GONE);
+    selectionCount.setText(getString(R.string.selection_count, checked.size()));
+    add.setVisibility(active ? View.GONE : View.VISIBLE);
+    gallery.showSelection(checked.keySet());
+    updateImportProgress();
+  }
+
+  private void cancelSelection() {
+    checked.clear();
+    updateSelection();
+  }
+
+  @Override
+  public void onBackPressed() {
+    if (selecting()) cancelSelection();
+    else super.onBackPressed();
   }
 
   private void addButton(FrameLayout screen) {
@@ -140,7 +238,11 @@ public final class MainActivity extends Screen {
     add.setImageResource(pocket.importing ? 0 : R.drawable.ic_add);
     add.setContentDescription(
         getString(pocket.importing ? R.string.importing : R.string.add_sticker));
-    importProgress.setVisibility(pocket.importing ? View.VISIBLE : View.GONE);
+    updateImportProgress();
+  }
+
+  private void updateImportProgress() {
+    importProgress.setVisibility(pocket.importing && !selecting() ? View.VISIBLE : View.GONE);
   }
 
   private void changeBubble() {
@@ -268,7 +370,8 @@ public final class MainActivity extends Screen {
         .setMessage(
             "保存表情时，在图片的「其他应用打开」或系统分享里选择「"
                 + getString(R.string.save_to_app)
-                + "」。标签和描述至少填一项。多个标签用空格分隔。点主页图片可编辑。重复保存会覆盖原有标签和描述。\n\n"
+                + "」。标签和描述至少填一项。多个标签用空格分隔。重复保存会覆盖原有标签和描述。\n\n"
+                + "点主页图片可编辑。长按进入多选，再点图片勾选或取消。切换搜索时保留已选项。点右上角「删除」并确认，永久删除「表情包」相册中对应的图片和使用记录。其他文件夹里的原图不受影响。\n\n"
                 + "授予悬浮窗权限后，打开主页或手机重启解锁时会自动开启悬浮球。若手机有自启动管理，请允许「"
                 + getString(R.string.app_name)
                 + "」自启动。主页和通知栏可以临时关闭悬浮球。\n\n"

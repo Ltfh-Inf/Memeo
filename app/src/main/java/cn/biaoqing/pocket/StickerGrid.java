@@ -7,6 +7,7 @@ import android.content.*;
 import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
 import android.view.*;
 import android.widget.*;
 import java.util.*;
@@ -14,6 +15,7 @@ import java.util.*;
 /** Recycle thumbnails in both the editor and the floating picker. */
 final class StickerGrid extends GridView {
   private static final int COLUMNS = 3, ROWS = 3;
+  private static final int REVIEW_ROWS = 2;
   static final int PAGER_HEIGHT = 48;
   static final int PAGE_SIZE = COLUMNS * ROWS;
   private static final int GAP = 7;
@@ -24,6 +26,8 @@ final class StickerGrid extends GridView {
   private final BubbleService host;
   private final Adapter adapter = new Adapter();
   private List<Sticker> results = Collections.emptyList();
+  private Set<Uri> checked = Collections.emptySet();
+  private int reviewColumns;
   private int rowHeight;
   private boolean stale;
 
@@ -75,6 +79,28 @@ final class StickerGrid extends GridView {
     }
   }
 
+  // This read-only grid reuses the thumbnail loader and recycles even a very large selection.
+  void review(List<Sticker> items) {
+    reviewColumns = Math.min(items.size(), COLUMNS);
+    setNumColumns(reviewColumns);
+    setVerticalScrollBarEnabled(true);
+    setNestedScrollingEnabled(true);
+    setItems(items, true);
+  }
+
+  boolean selecting() {
+    return !checked.isEmpty();
+  }
+
+  boolean canScrollReview() {
+    return reviewColumns > 0 && results.size() > reviewColumns * REVIEW_ROWS;
+  }
+
+  void showSelection(Set<Uri> selectedUris) {
+    checked = selectedUris;
+    for (int i = 0; i < getChildCount(); i++) ((Tile) getChildAt(i)).updateMark();
+  }
+
   private void showPage(int first) {
     endGesture();
     int last = Math.max(0, results.size() - 1) / PAGE_SIZE;
@@ -93,6 +119,15 @@ final class StickerGrid extends GridView {
   void setStale(boolean value) {
     stale = value;
     if (value) endGesture();
+  }
+
+  boolean showsItem(View child, int position, long id) {
+    return !stale
+        && child instanceof Tile tile
+        && position >= 0
+        && position < adapter.getCount()
+        && adapter.getItemId(position) == id
+        && tile.shows(adapter.getItem(position));
   }
 
   private int visibleRows() {
@@ -114,6 +149,13 @@ final class StickerGrid extends GridView {
 
   @Override
   protected void onMeasure(int width, int height) {
+    if (reviewColumns > 0) {
+      int rows = Math.min(REVIEW_ROWS, (results.size() + reviewColumns - 1) / reviewColumns);
+      int gap = ui.dp(GAP);
+      int side =
+          Math.max(1, (MeasureSpec.getSize(width) - gap * (reviewColumns - 1)) / reviewColumns);
+      height = MeasureSpec.makeMeasureSpec(rows * side + gap * (rows - 1), MeasureSpec.EXACTLY);
+    }
     if (host != null && MeasureSpec.getMode(height) == MeasureSpec.EXACTLY) {
       int rows = visibleRows();
       int gaps = (rows - 1) * getVerticalSpacing();
@@ -242,6 +284,8 @@ final class StickerGrid extends GridView {
   private final class Tile extends FrameLayout {
     final ImageView image;
     final TextView gif;
+    ImageView mark;
+    Sticker bound;
 
     Tile(Context c) {
       super(c);
@@ -260,7 +304,44 @@ final class StickerGrid extends GridView {
     }
 
     boolean shows(Sticker item) {
-      return image.getDrawable() != null && item.uri.toString().equals(image.getTag());
+      return bound == item
+          && image.getDrawable() != null
+          && item.uri.toString().equals(image.getTag());
+    }
+
+    void updateMark() {
+      String label = bound.tags.isEmpty() ? bound.description : bound.tags;
+      if (host != null) {
+        setContentDescription("发送 " + label);
+        return;
+      }
+      if (!selecting()) {
+        if (mark != null) mark.setVisibility(GONE);
+        setForeground(null);
+        setContentDescription(label);
+        return;
+      }
+      if (mark == null) {
+        mark = new ImageView(getContext());
+        mark.setId(R.id.selection_mark);
+        mark.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+        FrameLayout.LayoutParams pos =
+            new FrameLayout.LayoutParams(ui.dp(24), ui.dp(24), Gravity.TOP | Gravity.END);
+        pos.setMarginEnd(ui.dp(6));
+        pos.topMargin = ui.dp(6);
+        addView(mark, pos);
+      }
+      boolean chosen = checked.contains(bound.uri);
+      mark.setVisibility(VISIBLE);
+      mark.setImageResource(chosen ? R.drawable.ic_selected : R.drawable.ic_unselected);
+      setContentDescription(
+          getContext()
+              .getString(chosen ? R.string.selected_image : R.string.unselected_image, label));
+      if (chosen) {
+        GradientDrawable border = ui.round(0x155745cd, 14);
+        border.setStroke(ui.dp(3), VIOLET);
+        setForeground(border);
+      } else setForeground(null);
     }
 
     @Override
@@ -287,8 +368,8 @@ final class StickerGrid extends GridView {
     public View getView(int i, View old, ViewGroup parent) {
       Tile cell = old == null ? new Tile(getContext()) : (Tile) old;
       Sticker item = getItem(i);
-      String label = item.tags.isEmpty() ? item.description : item.tags;
-      cell.setContentDescription(host == null ? label : "发送 " + label);
+      cell.bound = item;
+      cell.updateMark();
       cell.gif.setVisibility("image/gif".equals(item.mime) ? VISIBLE : GONE);
       if (!item.uri.toString().equals(cell.image.getTag()))
         Pictures.show(cell.image, null, item.uri, 340, false);

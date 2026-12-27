@@ -4,6 +4,7 @@ import static android.provider.MediaStore.MediaColumns.*;
 
 import android.content.*;
 import android.database.Cursor;
+import android.database.DatabaseUtils;
 import android.database.sqlite.*;
 import android.net.Uri;
 import android.os.*;
@@ -150,6 +151,64 @@ final class Catalog extends SQLiteOpenHelper {
   void edit(Sticker sticker, String tags, String description) throws IOException {
     if (!exists(sticker)) throw new IOException("图片已移除或无法读取");
     updateMetadata(sticker, metadata(tags, description));
+  }
+
+  enum DeleteResult {
+    DELETED,
+    OUTSIDE_ALBUM,
+    CHANGED,
+    FAILED
+  }
+
+  private static boolean inStickerAlbum(String location) throws IOException {
+    if (location == null || location.isEmpty()) return false;
+    if (Build.VERSION.SDK_INT >= 29) {
+      return DIRECTORY.equals(location) || DIRECTORY.equals(location + "/");
+    }
+    File folder =
+        new File(
+            Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), "表情包");
+    return folder.getCanonicalFile().equals(new File(location).getCanonicalFile().getParentFile());
+  }
+
+  // Only the exact registered copy may be removed. Never follow a matching digest to another URI.
+  DeleteResult delete(Sticker sticker) throws IOException {
+    String[] identity = {String.valueOf(id(sticker.uri)), sticker.digest};
+    String row = "id=? AND digest=?";
+    SQLiteDatabase db = getWritableDatabase();
+    if (DatabaseUtils.queryNumEntries(db, "tagged", row, identity) != 1)
+      return DeleteResult.CHANGED;
+
+    String column = Build.VERSION.SDK_INT >= 29 ? RELATIVE_PATH : DATA;
+    String location, name;
+    try (Cursor c =
+        resolver.query(sticker.uri, new String[] {column, DISPLAY_NAME}, null, null, null)) {
+      if (c == null || !c.moveToFirst()) return DeleteResult.CHANGED;
+      location = c.getString(c.getColumnIndexOrThrow(column));
+      name = c.getString(c.getColumnIndexOrThrow(DISPLAY_NAME));
+    }
+    if (!inStickerAlbum(location)) return DeleteResult.OUTSIDE_ALBUM;
+    if (name == null || !name.equals(sticker.displayName)) return DeleteResult.CHANGED;
+    try (InputStream in = resolver.openInputStream(sticker.uri)) {
+      if (in == null || !sticker.digest.equals(Incoming.digestAndCopy(in, null))) {
+        return DeleteResult.CHANGED;
+      }
+    }
+    // Recheck the path at deletion time. Roll back the registration if MediaStore refuses.
+    db.beginTransaction();
+    try {
+      if (db.delete("tagged", row, identity) != 1) return DeleteResult.CHANGED;
+      int removed =
+          resolver.delete(
+              sticker.uri,
+              column + "=? AND " + DISPLAY_NAME + "=?" + visible(),
+              new String[] {location, name});
+      if (removed != 1) return DeleteResult.FAILED;
+      db.setTransactionSuccessful();
+      return DeleteResult.DELETED;
+    } finally {
+      db.endTransaction();
+    }
   }
 
   private void updateMetadata(Sticker sticker, ContentValues values) throws IOException {

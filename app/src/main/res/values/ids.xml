@@ -2,6 +2,12 @@
     <item type="id" name="open_settings" />
     <item type="id" name="settings_back" />
     <item type="id" name="add_sticker" />
+    <item type="id" name="delete_sticker" />
+    <item type="id" name="delete_preview" />
+    <item type="id" name="selection_count" />
+    <item type="id" name="cancel_selection" />
+    <item type="id" name="delete_selection" />
+    <item type="id" name="selection_mark" />
     <item type="id" name="import_progress" />
     <item type="id" name="sticker_tags" />
     <item type="id" name="sticker_description" />

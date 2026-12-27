@@ -15,7 +15,7 @@ import java.util.*;
 public final class SaveActivity extends Screen {
   private Incoming image;
   private Sticker editing;
-  private TextView save, status, requirement;
+  private TextView save, status, requirement, delete;
   private EditText tags, description;
   private ImageView preview;
   private LinearLayout common, chosen;
@@ -88,8 +88,28 @@ public final class SaveActivity extends Screen {
                 280, Math.max(145, getResources().getConfiguration().screenHeightDp * 29 / 100))));
     ui.gap(form, 10);
     status = ui.text("正在读取图片…", 13, MUTED, false);
-    status.setGravity(Gravity.CENTER);
-    form.addView(status);
+    if (edit) {
+      LinearLayout actions = ui.box(false);
+      ui.fill(actions, status, WRAP_CONTENT);
+      delete =
+          ui.button(
+              getString(R.string.delete_sticker),
+              0xffffedf0,
+              0xffba3044,
+              v -> {
+                if (!writing && editing != null) confirmDelete(editing, this::finish);
+              });
+      delete.setId(R.id.delete_sticker);
+      delete.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_trash, 0, 0, 0);
+      delete.setCompoundDrawablePadding(ui.dp(5));
+      delete.setEnabled(false);
+      delete.setAlpha(.45f);
+      actions.addView(delete);
+      form.addView(actions);
+    } else {
+      status.setGravity(Gravity.CENTER);
+      form.addView(status);
+    }
     ui.gap(form, 18);
     LinearLayout heading = ui.box(false);
     TextView tagsLabel = ui.text("表情标签", 18, INK, true);
@@ -185,7 +205,12 @@ public final class SaveActivity extends Screen {
                     status.setText("图片已存在，保存会覆盖原有标签和描述");
                     status.setTextColor(0xff94430b);
                   } else {
-                    status.setText(format + (edit ? "  ·  仅更新标签和描述" : "  ·  保存到系统相册「表情包」"));
+                    status.setText(
+                        getString(edit ? R.string.stored_image : R.string.new_image, format));
+                  }
+                  if (delete != null) {
+                    delete.setEnabled(true);
+                    delete.setAlpha(1f);
                   }
                   save.setEnabled(true);
                   save.setAlpha(1f);
@@ -253,6 +278,7 @@ public final class SaveActivity extends Screen {
       return;
     }
     writing = true;
+    if (delete != null) delete.setEnabled(false);
     save.setEnabled(false);
     save.setText("保存中");
     tags.setEnabled(false);
@@ -285,6 +311,7 @@ public final class SaveActivity extends Screen {
                   description.setEnabled(true);
                   save.setEnabled(true);
                   save.setText("保存");
+                  if (delete != null) delete.setEnabled(true);
                   status.setText("保存失败，请检查图片是否存在和相册可用空间");
                 });
           }

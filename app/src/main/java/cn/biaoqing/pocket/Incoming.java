@@ -40,9 +40,9 @@ final class Incoming implements Closeable {
     if (in == null) throw new IOException("无法读取图片");
     File file = File.createTempFile("incoming-", ".img", c.getCacheDir());
     try {
-      MessageDigest md = MessageDigest.getInstance("SHA-256");
+      String digest;
       try (OutputStream out = new BufferedOutputStream(new FileOutputStream(file))) {
-        copy(in, out, md);
+        digest = digestAndCopy(in, out);
       }
       BitmapFactory.Options o = new BitmapFactory.Options();
       o.inJustDecodeBounds = true;
@@ -54,13 +54,25 @@ final class Incoming implements Closeable {
           || o.outWidth > 32768
           || o.outHeight > 32768) throw new IOException("图片格式或尺寸不支持");
       PhotoTypes.extension(o.outMimeType);
-      StringBuilder key = new StringBuilder();
-      for (byte v : md.digest()) key.append(Integer.toHexString(256 + (v & 255)).substring(1));
-      return new Incoming(file, key.toString(), o.outMimeType);
+      return new Incoming(file, digest, o.outMimeType);
     } catch (Exception e) {
       file.delete();
       throw e;
     }
+  }
+
+  // A null output verifies the current MediaStore file without creating another copy.
+  static String digestAndCopy(InputStream in, OutputStream out) throws IOException {
+    MessageDigest md;
+    try {
+      md = MessageDigest.getInstance("SHA-256");
+    } catch (java.security.NoSuchAlgorithmException e) {
+      throw new IOException(e);
+    }
+    copy(in, out, md);
+    StringBuilder key = new StringBuilder();
+    for (byte v : md.digest()) key.append(Integer.toHexString(256 + (v & 255)).substring(1));
+    return key.toString();
   }
 
   static void copy(InputStream in, OutputStream out, MessageDigest md) throws IOException {
@@ -70,7 +82,7 @@ final class Incoming implements Closeable {
     while ((n = in.read(buffer)) != -1) {
       size += n;
       if (size > 64L * 1024 * 1024) throw new IOException("单张图片上限为 64 MB");
-      out.write(buffer, 0, n);
+      if (out != null) out.write(buffer, 0, n);
       if (md != null) md.update(buffer, 0, n);
     }
   }
