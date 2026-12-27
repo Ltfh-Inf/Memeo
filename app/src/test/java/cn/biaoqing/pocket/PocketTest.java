@@ -10,6 +10,7 @@ import android.os.*;
 import android.view.*;
 import android.view.inputmethod.*;
 import android.widget.*;
+import cn.biaoqing.pocket.PhotoImport.Policy;
 import java.io.*;
 import java.nio.file.Files;
 import java.util.*;
@@ -20,6 +21,7 @@ import org.junit.runner.RunWith;
 import org.robolectric.*;
 import org.robolectric.annotation.*;
 import org.robolectric.shadows.ShadowAlertDialog;
+import org.robolectric.shadows.ShadowDialog;
 import org.robolectric.shadows.ShadowSettings;
 import org.robolectric.util.ReflectionHelpers;
 
@@ -584,6 +586,607 @@ public class PocketTest {
     return labels;
   }
 
+  private Uri localPhoto(String folder) throws IOException {
+    ContentValues values = new ContentValues();
+    values.put("mime_type", "image/png");
+    values.put("volume_name", "external_primary");
+    values.put("relative_path", folder);
+    values.put("_display_name", "测试.png");
+    Uri uri = album.insert(Catalog.ALBUM, values);
+    Files.write(album.file(ContentUris.parseId(uri)).toPath(), png);
+    return uri;
+  }
+
+  private org.robolectric.android.controller.ActivityController<SaveActivity> openPhoto(
+      Uri uri, String caller) {
+    return openPhoto(uri, caller, null);
+  }
+
+  private org.robolectric.android.controller.ActivityController<SaveActivity> openPhoto(
+      Uri uri, String caller, Bundle state) {
+    Intent i =
+        caller.equals(app.getPackageName())
+            ? new Intent(Intent.ACTION_VIEW).setDataAndType(uri, "image/png")
+            : new Intent(Intent.ACTION_SEND)
+                .setType("image/png")
+                .putExtra(Intent.EXTRA_STREAM, uri);
+    var controller = Robolectric.buildActivity(SaveActivity.class, i);
+    Shadows.shadowOf(controller.get()).setCallingPackage(caller);
+    return state == null ? controller.setup().visible() : controller.setup(state).visible();
+  }
+
+  private TextView fillPhoto(SaveActivity a) throws Exception {
+    TextView save = a.findViewById(R.id.import_save);
+    waitFor(save::isEnabled);
+    assertEquals("保存", save.getText().toString());
+    ((EditText) a.findViewById(R.id.sticker_tags)).setText("猫猫 开心");
+    return save;
+  }
+
+  private Dialog importNotice(SaveActivity a) throws Exception {
+    waitFor(
+        () -> ShadowDialog.getLatestDialog() != null && ShadowDialog.getLatestDialog().isShowing());
+    Dialog dialog = ShadowDialog.getLatestDialog();
+    assertEquals("确定", ((TextView) dialog.findViewById(R.id.import_confirm)).getText().toString());
+    assertEquals("取消", ((TextView) dialog.findViewById(R.id.import_cancel)).getText().toString());
+    assertNotNull(find(dialog.findViewById(android.R.id.content), CheckBox.class, "记住本次选择"));
+    assertFalse(a.findViewById(R.id.sticker_tags).isEnabled());
+    assertFalse(a.findViewById(R.id.sticker_description).isEnabled());
+    assertFalse(a.findViewById(R.id.import_save).isEnabled());
+    assertNull(Shadows.shadowOf(a).getLastRequestedPermission());
+    assertNull(Shadows.shadowOf(a).getLastIntentSenderRequest());
+    return dialog;
+  }
+
+  private void chooseMove(SaveActivity a) throws Exception {
+    Dialog d = importNotice(a);
+    d.findViewById(R.id.import_move).performClick();
+    d.findViewById(R.id.import_confirm).performClick();
+  }
+
+  @Test
+  public void cancellingImportOrUsingBackReturnsWithoutChangingThePhotoOrReminder()
+      throws Exception {
+    Uri uri = localPhoto("DCIM/Camera/");
+    for (boolean back : new boolean[] {false, true}) {
+      try (var controller =
+          openPhoto(uri, back ? "com.sec.android.gallery3d" : app.getPackageName())) {
+        SaveActivity a = controller.get();
+        Dialog dialog = importNotice(a);
+        dialog.findViewById(R.id.import_move).performClick();
+        dialog.findViewById(R.id.import_remember).performClick();
+        if (back) dialog.cancel();
+        else dialog.findViewById(R.id.import_cancel).performClick();
+        waitFor(a::isFinishing);
+        assertEquals(Policy.ASK, PhotoImport.galleryDefault(app));
+        assertEquals(0, album.moves);
+        assertTrue(db.list().isEmpty());
+        assertEquals(1, album.rows.size());
+        assertEquals("DCIM/Camera/", album.rows.get(1L).getAsString("relative_path"));
+        assertArrayEquals(png, Files.readAllBytes(album.file(1).toPath()));
+      }
+    }
+  }
+
+  @Test
+  public void importNoticePrecedesInputAndOnlySaveMovesThePhoto() throws Exception {
+    Uri uri = localPhoto("DCIM/Camera/");
+    try (var controller = openPhoto(uri, app.getPackageName())) {
+      SaveActivity a = controller.get();
+      Dialog dialog = importNotice(a);
+      View content = dialog.getWindow().getDecorView();
+      waitFor(() -> content.getWidth() > 0);
+      screenshot(content, "import-choice");
+      assertTrue(dialog.findViewById(R.id.import_copy).isSelected());
+      assertFalse(dialog.findViewById(R.id.import_move).isSelected());
+      assertFalse(((CheckBox) dialog.findViewById(R.id.import_remember)).isChecked());
+      dialog.findViewById(R.id.import_move).performClick();
+      assertFalse(dialog.findViewById(R.id.import_copy).isSelected());
+      assertTrue(dialog.findViewById(R.id.import_move).isSelected());
+      dialog.findViewById(R.id.import_confirm).performClick();
+      waitFor(() -> !dialog.isShowing() && a.findViewById(R.id.import_save).isEnabled());
+      assertTrue(a.findViewById(R.id.sticker_tags).isEnabled());
+      assertTrue(a.findViewById(R.id.sticker_description).isEnabled());
+      assertEquals(Policy.ASK, PhotoImport.galleryDefault(app));
+      assertEquals(0, album.moves);
+      assertTrue(db.list().isEmpty());
+      TextView save = a.findViewById(R.id.import_save);
+      save.performClick();
+      assertFalse(a.isFinishing());
+      assertTrue(db.list().isEmpty());
+      fillPhoto(a);
+      Shadows.shadowOf(Looper.getMainLooper()).idleFor(100, TimeUnit.MILLISECONDS);
+      screenshot(a.findViewById(android.R.id.content), "gallery-save");
+      save.performClick();
+      waitFor(a::isFinishing);
+      assertSame(dialog, ShadowDialog.getLatestDialog());
+    }
+    assertEquals(1, album.moves);
+    assertEquals(1, album.rows.size());
+    assertEquals(Catalog.DIRECTORY, album.rows.get(1L).getAsString("relative_path"));
+    db.close();
+    Sticker sticker = db.list().get(0);
+    assertEquals(uri, sticker.uri);
+    assertEquals("测试.png", sticker.displayName);
+    assertArrayEquals(png, Files.readAllBytes(album.file(1).toPath()));
+    assertTrue(db.exists(sticker));
+    assertEquals(Catalog.DeleteResult.DELETED, db.delete(sticker));
+    assertTrue(album.rows.isEmpty());
+  }
+
+  @Test
+  public void rememberOnConfirmAppliesToNextGallerySourceAndSettingsCanResetIt() throws Exception {
+    Uri uri = localPhoto("Pictures/朋友/");
+    try (var controller = openPhoto(uri, "com.sec.android.gallery3d")) {
+      SaveActivity a = controller.get();
+      Dialog d = importNotice(a);
+      d.findViewById(R.id.import_move).performClick();
+      d.findViewById(R.id.import_remember).performClick();
+      assertEquals(Policy.ASK, PhotoImport.galleryDefault(app));
+      Shadows.shadowOf(Looper.getMainLooper()).idleFor(300, TimeUnit.MILLISECONDS);
+      CheckBox remember = d.findViewById(R.id.import_remember);
+      assertTrue(remember.isChecked());
+      remember.jumpDrawablesToCurrentState();
+      screenshot(d.getWindow().getDecorView(), "remember-move");
+      d.findViewById(R.id.import_confirm).performClick();
+      waitFor(() -> !d.isShowing());
+      assertEquals(Policy.MOVE, PhotoImport.galleryDefault(app));
+      assertTrue(
+          ((TextView) a.findViewById(R.id.import_action)).getText().toString().contains("移到"));
+      find(a.findViewById(android.R.id.content), TextView.class, "取消").performClick();
+      waitFor(a::isFinishing);
+      assertEquals(0, album.moves);
+      assertTrue(db.list().isEmpty());
+    }
+    Uri other = localPhoto("DCIM/Camera/");
+    try (var controller = openPhoto(other, app.getPackageName())) {
+      SaveActivity a = controller.get();
+      fillPhoto(a).performClick();
+      waitFor(a::isFinishing);
+      assertEquals(1, album.moves);
+      assertEquals(other, db.list().get(0).uri);
+      assertEquals("Pictures/朋友/", album.rows.get(1L).getAsString("relative_path"));
+    }
+    assertEquals(Catalog.DeleteResult.DELETED, db.delete(db.list().get(0)));
+    try (var settings = Robolectric.buildActivity(SettingsActivity.class).setup().visible()) {
+      SettingsActivity a = settings.get();
+      assertEquals("移动", ((TextView) a.findViewById(R.id.import_dropdown)).getText().toString());
+      View list = settingsMenu(a).getContentView();
+      assertTrue(list.findViewById(R.id.import_move).isSelected());
+      list.findViewById(R.id.import_copy).performClick();
+      assertEquals(Policy.COPY, PhotoImport.galleryDefault(app));
+    }
+    try (var settings = Robolectric.buildActivity(SettingsActivity.class).setup().visible()) {
+      SettingsActivity a = settings.get();
+      assertEquals("复制", ((TextView) a.findViewById(R.id.import_dropdown)).getText().toString());
+      View list = settingsMenu(a).getContentView();
+      assertTrue(list.findViewById(R.id.import_copy).isSelected());
+      list.findViewById(R.id.import_ask).performClick();
+      assertEquals(Policy.ASK, PhotoImport.galleryDefault(app));
+    }
+    try (var controller = openPhoto(uri, app.getPackageName())) {
+      Dialog dialog = importNotice(controller.get());
+      assertTrue(dialog.findViewById(R.id.import_copy).isSelected());
+      dialog.cancel();
+      waitFor(controller.get()::isFinishing);
+    }
+  }
+
+  @Test
+  public void oldDontRemindFlagDoesNotAuthorizeMovingAndRememberCopyIsRespected() throws Exception {
+    app.getSharedPreferences("photo_import", Context.MODE_PRIVATE)
+        .edit()
+        .putBoolean("confirm_move", false)
+        .apply();
+    Uri photo = localPhoto("DCIM/Camera/");
+    try (var controller = openPhoto(photo, app.getPackageName())) {
+      SaveActivity a = controller.get();
+      Dialog d = importNotice(a);
+      assertTrue(d.findViewById(R.id.import_copy).isSelected());
+      d.findViewById(R.id.import_move).performClick();
+      d.findViewById(R.id.import_copy).performClick();
+      d.findViewById(R.id.import_remember).performClick();
+      d.findViewById(R.id.import_confirm).performClick();
+      assertEquals(Policy.COPY, PhotoImport.galleryDefault(app));
+      assertTrue(
+          ((TextView) a.findViewById(R.id.import_action)).getText().toString().contains("保留原图"));
+      assertEquals(1, album.rows.size());
+      fillPhoto(a).performClick();
+      waitFor(a::isFinishing);
+    }
+    assertNotEquals(photo, db.list().get(0).uri);
+    assertEquals(Catalog.DeleteResult.DELETED, db.delete(db.list().get(0)));
+    try (var controller = openPhoto(photo, "com.sec.android.gallery3d")) {
+      SaveActivity a = controller.get();
+      fillPhoto(a).performClick();
+      waitFor(a::isFinishing);
+      assertNull(Shadows.shadowOf(a).getLastRequestedPermission());
+      assertNull(Shadows.shadowOf(a).getLastIntentSenderRequest());
+    }
+    assertEquals(0, album.moves);
+    assertEquals(2, album.rows.size());
+    assertEquals("DCIM/Camera/", album.rows.get(1L).getAsString("relative_path"));
+    assertArrayEquals(png, Files.readAllBytes(album.file(1).toPath()));
+  }
+
+  @Test
+  public void pendingChoiceSurvivesRotationButIsNotRememberedBeforeConfirmation() throws Exception {
+    Uri uri = localPhoto("DCIM/Camera/");
+    Bundle state = new Bundle();
+    try (var controller = openPhoto(uri, app.getPackageName())) {
+      Dialog d = importNotice(controller.get());
+      d.findViewById(R.id.import_move).performClick();
+      d.findViewById(R.id.import_remember).performClick();
+      controller.saveInstanceState(state);
+    }
+    try (var controller = openPhoto(uri, app.getPackageName(), state)) {
+      Dialog d = importNotice(controller.get());
+      assertTrue(d.findViewById(R.id.import_move).isSelected());
+      assertTrue(((CheckBox) d.findViewById(R.id.import_remember)).isChecked());
+      d.cancel();
+      waitFor(controller.get()::isFinishing);
+    }
+    assertEquals(Policy.ASK, PhotoImport.galleryDefault(app));
+    assertEquals(0, album.moves);
+  }
+
+  @Test
+  public void mobileMessagingAppsOnlyCopyEvenWhenMoveIsTheDefault() throws Exception {
+    PhotoImport.setGalleryDefault(app, Policy.MOVE);
+    Uri photo = localPhoto("Pictures/朋友/");
+    for (String caller : new String[] {"com.tencent.mobileqq", "com.tencent.mm", "other.app"}) {
+      try (var controller = openPhoto(photo, caller)) {
+        SaveActivity a = controller.get();
+        fillPhoto(a).performClick();
+        waitFor(a::isFinishing);
+        assertEquals(0, album.moves);
+        assertEquals(2, album.rows.size());
+        assertNotEquals(photo, db.list().get(0).uri);
+        assertEquals(Catalog.DeleteResult.DELETED, db.delete(db.list().get(0)));
+      }
+    }
+    assertEquals(Policy.MOVE, PhotoImport.galleryDefault(app));
+    assertArrayEquals(png, Files.readAllBytes(album.file(1).toPath()));
+  }
+
+  @Test
+  @Config(qualifiers = "zh-rCN-w320dp-h568dp-port-mdpi")
+  public void compactImportAndSettingsChangesApplyToFutureImports() throws Exception {
+    Uri uri = localPhoto("DCIM/Camera/");
+    try (var controller = openPhoto(uri, app.getPackageName())) {
+      Dialog d = importNotice(controller.get());
+      View content = d.getWindow().getDecorView();
+      waitFor(() -> content.getWidth() > 0);
+      assertTrue(content.getWidth() <= 320);
+      assertTrue(d.findViewById(R.id.import_confirm).getWidth() >= 48);
+      screenshot(content, "compact-import");
+      d.findViewById(R.id.import_confirm).performClick();
+      assertEquals(Policy.ASK, PhotoImport.galleryDefault(app));
+      assertTrue(
+          ((TextView) controller.get().findViewById(R.id.import_action))
+              .getText()
+              .toString()
+              .contains("保留原图"));
+    }
+    try (var page = Robolectric.buildActivity(SettingsActivity.class).setup().visible()) {
+      SettingsActivity a = page.get();
+      PopupWindow menu = settingsMenu(a);
+      assertTrue(menu.getContentView().getWidth() <= 320);
+      assertEquals(
+          1, find(a.findViewById(android.R.id.content), TextView.class, "相册导入方式").getLineCount());
+      menu.getContentView().findViewById(R.id.import_move).performClick();
+      assertEquals(Policy.MOVE, PhotoImport.galleryDefault(app));
+      assertFalse(menu.isShowing());
+      assertEquals("移动", ((TextView) a.findViewById(R.id.import_dropdown)).getText().toString());
+    }
+    try (var controller = openPhoto(uri, app.getPackageName())) {
+      SaveActivity a = controller.get();
+      TextView save = fillPhoto(a);
+      assertTrue(
+          ((TextView) a.findViewById(R.id.import_action)).getText().toString().contains("移到"));
+      assertEquals(0, album.moves);
+      save.performClick();
+      waitFor(a::isFinishing);
+      assertEquals(1, album.moves);
+    }
+  }
+
+  @Test
+  public void acceptanceWithoutSkipOnlySurvivesRecreatingThisImport() throws Exception {
+    Uri uri = localPhoto("DCIM/Camera/");
+    Bundle state = new Bundle();
+    try (var controller = openPhoto(uri, app.getPackageName())) {
+      SaveActivity a = controller.get();
+      chooseMove(a);
+      fillPhoto(a);
+      controller.saveInstanceState(state);
+    }
+    try (var controller = openPhoto(uri, app.getPackageName(), state)) {
+      SaveActivity a = controller.get();
+      waitFor(() -> a.findViewById(R.id.import_save).isEnabled());
+      assertEquals("猫猫 开心", ((EditText) a.findViewById(R.id.sticker_tags)).getText().toString());
+      assertFalse(ShadowDialog.getLatestDialog().isShowing());
+    }
+    try (var controller = openPhoto(uri, app.getPackageName())) {
+      Dialog dialog = importNotice(controller.get());
+      dialog.cancel();
+      waitFor(controller.get()::isFinishing);
+    }
+    assertEquals(Policy.ASK, PhotoImport.galleryDefault(app));
+    assertEquals(0, album.moves);
+    assertTrue(db.list().isEmpty());
+  }
+
+  @Test
+  public void sourceAndStorageAreBothRequiredForMove() throws Exception {
+    Uri photo = localPhoto("DCIM/Camera/");
+    assertTrue(PhotoImport.galleryPackage("com.sec.android.gallery3d"));
+    assertTrue(PhotoImport.galleryPackage("com.google.android.apps.photos"));
+    for (String sender :
+        new String[] {
+          "com.tencent.mm", "com.tencent.mobileqq", "com.tencent.tim", "unknown", null
+        }) {
+      assertFalse(PhotoImport.galleryPackage(sender));
+      assertSame(
+          PhotoImport.COPY, PhotoImport.inspect(app, photo, PhotoImport.galleryPackage(sender)));
+    }
+    Uri external = Uri.parse("content://media/external/images/media/1");
+    assertEquals(photo, PhotoImport.inspect(app, external, true).item);
+    album.resolvedDocument = external;
+    Uri doc = Uri.parse("content://com.android.providers.media.documents/document/image%3A1");
+    assertEquals(photo, PhotoImport.inspect(app, doc, true).item);
+    assertEquals(PhotoImport.Mode.MOVE, PhotoImport.inspect(app, doc, true).mode);
+    for (String s :
+        new String[] {
+          "content://com.tencent.mm.fileprovider/cache/1",
+          "content://media/picker/0/provider/media/1",
+          "content://com.tencent.mobileqq.fileprovider/image/1",
+          "content://unknown/document/image%3A1",
+          "content://media/external/video/media/1",
+          "content://media/sdcard/images/media/1"
+        }) {
+      assertSame(PhotoImport.COPY, PhotoImport.inspect(app, Uri.parse(s), true));
+    }
+    album.rows.get(1L).put("volume_name", "abcd-1234");
+    assertSame(PhotoImport.COPY, PhotoImport.inspect(app, external, true));
+    album.rows.get(1L).put("volume_name", "external_primary");
+    album.rows.get(1L).put("is_trashed", 1);
+    assertSame(PhotoImport.COPY, PhotoImport.inspect(app, photo, true));
+  }
+
+  @Test
+  public void chatShareKeepsOriginalAndDuplicateNeverMoves() throws Exception {
+    Uri original = localPhoto("Pictures/QQ/");
+    try (var controller = openPhoto(original, "com.tencent.mobileqq")) {
+      SaveActivity a = controller.get();
+      fillPhoto(a).performClick();
+      waitFor(a::isFinishing);
+    }
+    Sticker copy = db.list().get(0);
+    assertNotEquals(original, copy.uri);
+    db.recordUse(copy);
+    try (var controller = openPhoto(original, app.getPackageName())) {
+      SaveActivity a = controller.get();
+      TextView save = fillPhoto(a);
+      ((EditText) a.findViewById(R.id.sticker_tags)).setText("更新");
+      save.performClick();
+      waitFor(a::isFinishing);
+    }
+    assertNull(ShadowAlertDialog.getLatestAlertDialog());
+    assertEquals(0, album.moves);
+    assertEquals(2, album.rows.size());
+    assertEquals("Pictures/QQ/", album.rows.get(1L).getAsString("relative_path"));
+    Sticker updated = db.list().get(0);
+    assertEquals(copy.uri, updated.uri);
+    assertEquals(1, updated.uses);
+    assertEquals("更新", updated.tags);
+    assertEquals(Catalog.DeleteResult.DELETED, db.delete(updated));
+    assertArrayEquals(png, Files.readAllBytes(album.file(1).toPath()));
+  }
+
+  @Test
+  public void alreadyInsideRegistersWithoutAnyFileWrite() throws Exception {
+    Uri uri = localPhoto(Catalog.DIRECTORY);
+    try (var controller = openPhoto(uri, app.getPackageName())) {
+      SaveActivity a = controller.get();
+      fillPhoto(a).performClick();
+      waitFor(a::isFinishing);
+    }
+    assertNull(ShadowAlertDialog.getLatestAlertDialog());
+    assertEquals(0, album.moves);
+    assertEquals(1, album.rows.size());
+    assertEquals(uri, db.list().get(0).uri);
+    assertArrayEquals(png, Files.readAllBytes(album.file(1).toPath()));
+  }
+
+  @Test
+  public void changedOriginalNeverMovesAndRegistrationRollsBack() throws Exception {
+    Uri uri = localPhoto("DCIM/Camera/");
+    PhotoImport plan = PhotoImport.inspect(app, uri, true);
+    try (Incoming image = image()) {
+      Files.write(album.file(1).toPath(), new byte[] {2, 3, 4});
+      assertThrows(PhotoImport.Changed.class, () -> db.save(image, "猫", "", plan));
+      Files.write(album.file(1).toPath(), png);
+      album.rows.get(1L).put("_display_name", "替换.png");
+      assertThrows(PhotoImport.Changed.class, () -> db.save(image, "猫", "", plan));
+      album.rows.get(1L).put("_display_name", "测试.png");
+      album.ignoreMove = true;
+      assertThrows(PhotoImport.Changed.class, () -> db.save(image, "猫", "", plan));
+      album.ignoreMove = false;
+      album.moveBeforeUpdate = true;
+      assertThrows(PhotoImport.Changed.class, () -> db.save(image, "猫", "", plan));
+    }
+    assertEquals(0, album.moves);
+    assertEquals("Pictures/Edited/", album.rows.get(1L).getAsString("relative_path"));
+    assertEquals(
+        0, android.database.DatabaseUtils.queryNumEntries(db.getReadableDatabase(), "tagged"));
+  }
+
+  @Test
+  public void deniedReadDoesNotCopyUntilUserExplicitlyChoosesIt() throws Exception {
+    Uri uri = localPhoto("DCIM/Camera/");
+    album.sharedOnly = true;
+    try (var controller = openPhoto(uri, app.getPackageName())) {
+      SaveActivity a = controller.get();
+      chooseMove(a);
+      TextView save = fillPhoto(a);
+      save.performClick();
+      waitFor(() -> Shadows.shadowOf(a).getLastRequestedPermission() != null);
+      var request = Shadows.shadowOf(a).getLastRequestedPermission();
+      assertTrue(
+          Arrays.asList(request.requestedPermissions)
+              .contains(android.Manifest.permission.READ_MEDIA_IMAGES));
+      assertEquals(
+          Build.VERSION.SDK_INT >= 34,
+          Arrays.asList(request.requestedPermissions)
+              .contains(android.Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED));
+      a.onRequestPermissionsResult(
+          request.requestCode, request.requestedPermissions, new int[] {-1});
+      assertEquals("保存", save.getText().toString());
+      assertNotNull(
+          find(a.findViewById(android.R.id.content), TextView.class, "原图未移动。再次点「保存」会保留原图并复制一份"));
+      assertEquals("猫猫 开心", ((EditText) a.findViewById(R.id.sticker_tags)).getText().toString());
+      assertEquals(Policy.ASK, PhotoImport.galleryDefault(app));
+      assertEquals(1, album.rows.size());
+      assertEquals(0, album.moves);
+      assertFalse(a.isFinishing());
+      album.sharedOnly = false;
+      save.performClick();
+      waitFor(a::isFinishing);
+    }
+    assertEquals(2, album.rows.size());
+    assertEquals("DCIM/Camera/", album.rows.get(1L).getAsString("relative_path"));
+    assertNotEquals(uri, db.list().get(0).uri);
+  }
+
+  @Test
+  public void moveRechecksOnlySelectedImageAfterSystemWriteApproval() throws Exception {
+    Uri uri = localPhoto("DCIM/Camera/");
+    PhotoImport.setGalleryDefault(app, Policy.MOVE);
+    album.denyMove = album.enableWritePrompt = true;
+    try (var controller = openPhoto(uri, "com.sec.android.gallery3d")) {
+      SaveActivity a = controller.get();
+      fillPhoto(a).performClick();
+      waitFor(() -> Shadows.shadowOf(a).getLastIntentSenderRequest() != null);
+      assertEquals(1, album.requestedItems.getItemCount());
+      assertEquals(uri, album.requestedItems.getItemAt(0).getUri());
+      assertEquals(
+          0, android.database.DatabaseUtils.queryNumEntries(db.getReadableDatabase(), "tagged"));
+      assertEquals(0, album.moves);
+      album.denyMove = false;
+      a.onActivityResult(
+          Shadows.shadowOf(a).getLastIntentSenderRequest().requestCode, Activity.RESULT_OK, null);
+      waitFor(a::isFinishing);
+    }
+    assertEquals(1, album.moves);
+    assertEquals(uri, db.list().get(0).uri);
+  }
+
+  @Test
+  public void replacementDuringAuthorizationIsNotMoved() throws Exception {
+    Uri uri = localPhoto("Pictures/朋友/");
+    PhotoImport.setGalleryDefault(app, Policy.MOVE);
+    album.enableWritePrompt = album.denyMove = true;
+    try (var controller = openPhoto(uri, app.getPackageName())) {
+      SaveActivity a = controller.get();
+      TextView save = fillPhoto(a);
+      save.performClick();
+      waitFor(() -> Shadows.shadowOf(a).getLastIntentSenderRequest() != null);
+      Files.write(album.file(1).toPath(), new byte[] {9, 8, 7});
+      album.denyMove = false;
+      a.onActivityResult(
+          Shadows.shadowOf(a).getLastIntentSenderRequest().requestCode, Activity.RESULT_OK, null);
+      waitFor(() -> a.findViewById(R.id.sticker_tags).isEnabled());
+      assertFalse(save.isEnabled());
+      assertFalse(a.isFinishing());
+      assertEquals(0, album.moves);
+      assertEquals("Pictures/朋友/", album.rows.get(1L).getAsString("relative_path"));
+      assertArrayEquals(new byte[] {9, 8, 7}, Files.readAllBytes(album.file(1).toPath()));
+      assertTrue(db.list().isEmpty());
+    }
+  }
+
+  @Test
+  public void cancellingAndroidWriteKeepsOriginalAndDoesNotSuppressNextReminder() throws Exception {
+    Uri uri = localPhoto("DCIM/Camera/");
+    album.enableWritePrompt = album.denyMove = true;
+    try (var controller = openPhoto(uri, app.getPackageName())) {
+      SaveActivity a = controller.get();
+      chooseMove(a);
+      TextView save = fillPhoto(a);
+      save.performClick();
+      waitFor(() -> Shadows.shadowOf(a).getLastIntentSenderRequest() != null);
+      int code = Shadows.shadowOf(a).getLastIntentSenderRequest().requestCode;
+      a.onActivityResult(code, Activity.RESULT_CANCELED, null);
+      a.onActivityResult(code, Activity.RESULT_OK, null);
+      assertEquals("保存", save.getText().toString());
+      assertNotNull(
+          find(a.findViewById(android.R.id.content), TextView.class, "原图未移动。再次点「保存」会保留原图并复制一份"));
+      assertFalse(a.isFinishing());
+      assertEquals(Policy.ASK, PhotoImport.galleryDefault(app));
+      assertEquals(0, album.moves);
+      assertEquals(1, album.rows.size());
+      assertTrue(db.list().isEmpty());
+      assertArrayEquals(png, Files.readAllBytes(album.file(1).toPath()));
+    }
+  }
+
+  @Test
+  public void selectedPhotoGrantThenDeletionRechecksTheMovedPhoto() throws Exception {
+    Uri uri = localPhoto("DCIM/Camera/");
+    album.sharedOnly = true;
+    PhotoImport.setGalleryDefault(app, Policy.MOVE);
+    try (var controller = openPhoto(uri, app.getPackageName())) {
+      SaveActivity a = controller.get();
+      fillPhoto(a).performClick();
+      waitFor(() -> Shadows.shadowOf(a).getLastRequestedPermission() != null);
+      var request = Shadows.shadowOf(a).getLastRequestedPermission();
+      album.sharedOnly = false;
+      a.onRequestPermissionsResult(
+          request.requestCode,
+          request.requestedPermissions,
+          Build.VERSION.SDK_INT >= 34 ? new int[] {-1, 0} : new int[] {0});
+      waitFor(a::isFinishing);
+    }
+    assertEquals(1, album.moves);
+    album.enableWritePrompt = album.denyDelete = true;
+    Intent edit = SaveActivity.editIntent(app, db.list().get(0));
+    try (var controller = Robolectric.buildActivity(SaveActivity.class, edit).setup().visible()) {
+      SaveActivity a = controller.get();
+      View delete = a.findViewById(R.id.delete_sticker);
+      waitFor(delete::isEnabled);
+      delete.performClick();
+      ShadowAlertDialog.getLatestAlertDialog()
+          .getButton(AlertDialog.BUTTON_POSITIVE)
+          .performClick();
+      waitFor(() -> Shadows.shadowOf(a).getLastIntentSenderRequest() != null);
+      assertEquals(1, album.requestedItems.getItemCount());
+      assertEquals(uri, album.requestedItems.getItemAt(0).getUri());
+      assertEquals(1, db.list().size());
+      assertTrue(album.file(1).exists());
+      album.denyDelete = false;
+      a.onActivityResult(
+          Shadows.shadowOf(a).getLastIntentSenderRequest().requestCode, Activity.RESULT_OK, null);
+      waitFor(a::isFinishing);
+    }
+    assertTrue(db.list().isEmpty());
+    assertFalse(album.file(1).exists());
+  }
+
+  @Test
+  public void olderGalleryIdStillLeadsTheRecentList() throws Exception {
+    Uri first = localPhoto("Pictures/Inbox/");
+    addBatch(3);
+    db.getWritableDatabase().execSQL("UPDATE tagged SET added=1");
+    db.recordUse(db.list().get(0));
+    try (Incoming incoming = image()) {
+      assertTrue(db.save(incoming, "新收录", "", PhotoImport.inspect(app, first, true)));
+    }
+    assertEquals(first, db.list().get(0).uri);
+    assertEquals(1, db.byUsage().get(0).uses);
+    assertEquals(first, db.byUsage().get(1).uri);
+  }
+
   @Test
   public void descriptionOnlyFromShareAndEditWithDraftRestore() throws Exception {
     ContentValues values = new ContentValues();
@@ -596,7 +1199,7 @@ public class PocketTest {
       SaveActivity activity = controller.get();
       View root = activity.findViewById(android.R.id.content);
       assertNull(root.findViewById(R.id.delete_sticker));
-      TextView save = find(root, TextView.class, "保存");
+      TextView save = root.findViewById(R.id.import_save);
       EditText tags = activity.findViewById(R.id.sticker_tags);
       EditText note = activity.findViewById(R.id.sticker_description);
       waitFor(save::isEnabled);
@@ -650,7 +1253,7 @@ public class PocketTest {
       try (var controller = Robolectric.buildActivity(SaveActivity.class, open).setup().visible()) {
         SaveActivity a = controller.get();
         View root = a.findViewById(android.R.id.content);
-        TextView save = find(root, TextView.class, "保存");
+        TextView save = root.findViewById(R.id.import_save);
         waitFor(() -> save.isEnabled() && find(root, ImageView.class, null).getDrawable() != null);
         EditText tags = a.findViewById(R.id.sticker_tags);
         EditText note = a.findViewById(R.id.sticker_description);
@@ -720,7 +1323,7 @@ public class PocketTest {
     try (var controller = Robolectric.buildActivity(SaveActivity.class, open).setup().visible()) {
       SaveActivity activity = controller.get();
       View root = activity.findViewById(android.R.id.content);
-      TextView save = find(root, TextView.class, "保存");
+      TextView save = root.findViewById(R.id.import_save);
       waitFor(save::isEnabled);
       save.performClick();
       assertFalse(activity.isFinishing());
@@ -2166,6 +2769,80 @@ public class PocketTest {
     }
   }
 
+  private PopupWindow settingsMenu(SettingsActivity a) throws Exception {
+    TextView selector = a.findViewById(R.id.import_dropdown);
+    waitFor(() -> selector.getWidth() > 0);
+    selector.performClick();
+    PopupWindow menu = ReflectionHelpers.getField(a, "dropdown");
+    assertTrue(menu.isShowing());
+    assertTrue(menu.isOutsideTouchable());
+    assertTrue(menu.isFocusable());
+    waitFor(() -> menu.getContentView().getHeight() > 0);
+    return menu;
+  }
+
+  // The menu and activity are separate Android windows. Render both from their live views.
+  private void captureSettingsPreview(
+      SettingsActivity a, View screen, View anchor, PopupWindow popup, Bitmap collapsed)
+      throws Exception {
+    View menu = popup.getContentView();
+    Bitmap expanded =
+        Bitmap.createBitmap(screen.getWidth(), screen.getHeight(), Bitmap.Config.ARGB_8888);
+    Canvas canvas = new Canvas(expanded);
+    screen.draw(canvas);
+    Rect button = bounds(anchor);
+    int left = button.right - bounds(screen).left - menu.getWidth();
+    int top = button.bottom - bounds(screen).top + a.ui.dp(6);
+    assertTrue(left >= 0 && top + menu.getHeight() < screen.getHeight());
+    canvas.translate(left, top);
+    Paint surface = new Paint(Paint.ANTI_ALIAS_FLAG);
+    surface.setColor(Color.WHITE);
+    surface.setShadowLayer(a.ui.dp(11), 0, a.ui.dp(4), 0x30222039);
+    canvas.drawRoundRect(
+        0, 0, menu.getWidth(), menu.getHeight(), a.ui.dp(18), a.ui.dp(18), surface);
+    menu.draw(canvas);
+    savePreview(expanded, "settings-open");
+    int gap = a.ui.dp(14);
+    Bitmap comparison =
+        Bitmap.createBitmap(
+            2 * screen.getWidth() + gap,
+            top + menu.getHeight() + a.ui.dp(30),
+            Bitmap.Config.ARGB_8888);
+    Canvas pair = new Canvas(comparison);
+    pair.drawColor(0xffe7e6f2);
+    pair.drawBitmap(collapsed, 0, 0, null);
+    pair.drawBitmap(expanded, screen.getWidth() + gap, 0, null);
+    savePreview(comparison, "settings-compare");
+  }
+
+  private void savePreview(Bitmap bitmap, String name) throws Exception {
+    try (OutputStream out = new FileOutputStream(new File("build/screens/" + name + ".png"))) {
+      bitmap.compress(Bitmap.CompressFormat.PNG, 100, out);
+    }
+  }
+
+  @Test
+  public void dropdownChangesImmediatelyAndDismissalKeepsCurrentChoice() throws Exception {
+    try (var page = Robolectric.buildActivity(SettingsActivity.class).setup().visible()) {
+      SettingsActivity a = page.get();
+      TextView selector = a.findViewById(R.id.import_dropdown);
+      int[] ids = {R.id.import_copy, R.id.import_move, R.id.import_ask};
+      String[] labels = {"复制", "移动", "每次询问"};
+      Policy[] policies = {Policy.COPY, Policy.MOVE, Policy.ASK};
+      for (int i = 0; i < ids.length; i++) {
+        PopupWindow menu = settingsMenu(a);
+        menu.getContentView().findViewById(ids[i]).performClick();
+        assertFalse(menu.isShowing());
+        assertEquals(policies[i], PhotoImport.galleryDefault(app));
+        assertEquals(labels[i], selector.getText().toString());
+        PopupWindow reopened = settingsMenu(a);
+        assertTrue(reopened.getContentView().findViewById(ids[i]).isSelected());
+        reopened.dismiss();
+        assertEquals(policies[i], PhotoImport.galleryDefault(app));
+      }
+    }
+  }
+
   @Test
   public void headerSettingsHasBackButtonAndKeepsHelp() throws Exception {
     try (var home = Robolectric.buildActivity(MainActivity.class).setup().visible()) {
@@ -2185,12 +2862,32 @@ public class PocketTest {
         View back = content.findViewById(R.id.settings_back);
         waitFor(() -> back.getWidth() > 0);
         assertTrue(find(content, TextView.class, "设置").isShown());
-        TextView message = find(content, TextView.class, "暂无设置项");
-        assertTrue(message.isShown());
-        assertEquals(bounds(content).centerX(), bounds(message).centerX(), 1);
+        assertNull(find(content, Switch.class, null));
+        assertNull(find(content, CheckBox.class, null));
+        assertNotNull(find(content, TextView.class, "相册导入方式"));
+        TextView selector = screen.findViewById(R.id.import_dropdown);
+        assertEquals("每次询问", selector.getText().toString());
+        assertNull(screen.findViewById(R.id.import_ask));
+        assertNull(screen.findViewById(R.id.import_copy));
+        assertNull(screen.findViewById(R.id.import_move));
+        TextView label = find(content, TextView.class, "相册导入方式");
+        assertEquals(bounds(label).centerY(), bounds(selector).centerY(), 1);
+        assertTrue(bounds(label).right < bounds(selector).left);
         assertTrue(
             find(content, TextView.class, "Memeo  ·  版本 " + BuildConfig.VERSION_NAME).isShown());
         screenshot(content, "settings");
+        Bitmap collapsed =
+            Bitmap.createBitmap(content.getWidth(), content.getHeight(), Bitmap.Config.ARGB_8888);
+        content.draw(new Canvas(collapsed));
+        PopupWindow dropdown = settingsMenu(screen);
+        View items = dropdown.getContentView();
+        assertTrue(items.findViewById(R.id.import_ask).isSelected());
+        assertFalse(items.findViewById(R.id.import_copy).isSelected());
+        assertFalse(items.findViewById(R.id.import_move).isSelected());
+        captureSettingsPreview(screen, content, selector, dropdown, collapsed);
+        dropdown.dismiss();
+        assertEquals(Policy.ASK, PhotoImport.galleryDefault(app));
+        assertFalse(screen.isFinishing());
         back.performClick();
         assertTrue(screen.isFinishing());
       }
@@ -2228,8 +2925,14 @@ public class PocketTest {
       Files.write(album.file(id).toPath(), png);
       db.getWritableDatabase()
           .execSQL(
-              "insert into tagged(id,digest,tags,mime) values(?,?,?,?)",
-              new Object[] {id, "digest" + id, "猫猫 " + (i == 1 ? "抱抱" : "摆手"), "image/png"});
+              "insert into tagged(id,digest,tags,mime,added) values(?,?,?,?,?)",
+              new Object[] {
+                id,
+                "digest" + id,
+                "猫猫 " + (i == 1 ? "抱抱" : "摆手"),
+                "image/png",
+                System.currentTimeMillis()
+              });
     }
   }
 

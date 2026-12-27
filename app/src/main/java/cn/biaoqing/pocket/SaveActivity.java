@@ -3,13 +3,18 @@ package cn.biaoqing.pocket;
 import static android.view.ViewGroup.LayoutParams.*;
 import static cn.biaoqing.pocket.Ui.*;
 
+import android.Manifest;
+import android.app.Dialog;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.view.*;
 import android.view.inputmethod.EditorInfo;
 import android.widget.*;
+import cn.biaoqing.pocket.PhotoImport.Policy;
 import java.util.*;
 
 public final class SaveActivity extends Screen {
@@ -21,6 +26,15 @@ public final class SaveActivity extends Screen {
   private LinearLayout common, chosen;
   private HorizontalScrollView chosenStrip;
   private boolean writing;
+  private static final int READ_ITEM = 96;
+  private PhotoImport source = PhotoImport.COPY;
+  private boolean askedRead, askedWrite, awaitingPermission;
+  private String confirmedPhoto, copyInstead;
+  private Dialog importDialog;
+  private ImportChoice choices;
+  private CheckBox remember;
+  private String pendingPhoto;
+  private boolean pendingMove, pendingRemember;
 
   static Intent editIntent(android.content.Context context, Sticker s) {
     // The editor only accepts a registered item, never an arbitrary write destination.
@@ -45,6 +59,13 @@ public final class SaveActivity extends Screen {
       finish();
       return;
     }
+    if (state != null) {
+      confirmedPhoto = state.getString("confirmedPhoto");
+      copyInstead = state.getString("copyInstead");
+      pendingPhoto = state.getString("pendingPhoto");
+      pendingMove = state.getBoolean("pendingMove");
+      pendingRemember = state.getBoolean("pendingRemember");
+    }
     setup(edit);
     // Both inputs have stable IDs so Android can restore an unfinished draft.
     load(source, edit, state == null || !state.getBoolean("loadedEdit"));
@@ -67,6 +88,7 @@ public final class SaveActivity extends Screen {
     title.setGravity(Gravity.CENTER);
     ui.fill(header, title, ui.dp(46));
     save = ui.button("保存", VIOLET, WHITE, v -> withAlbum(this::save));
+    save.setId(R.id.import_save);
     save.setEnabled(false);
     save.setAlpha(.45f);
     header.addView(save);
@@ -88,6 +110,7 @@ public final class SaveActivity extends Screen {
                 280, Math.max(145, getResources().getConfiguration().screenHeightDp * 29 / 100))));
     ui.gap(form, 10);
     status = ui.text("正在读取图片…", 13, MUTED, false);
+    status.setId(R.id.import_action);
     if (edit) {
       LinearLayout actions = ui.box(false);
       ui.fill(actions, status, WRAP_CONTENT);
@@ -120,7 +143,7 @@ public final class SaveActivity extends Screen {
     ui.fill(heading, requirement, WRAP_CONTENT);
     form.addView(heading);
     ui.gap(form, 9);
-    tags = field(R.id.sticker_tags, "用空格或逗号分隔标签", edit);
+    tags = field(R.id.sticker_tags, "用空格或逗号分隔标签");
     tags.setImeOptions(EditorInfo.IME_ACTION_NEXT);
     tags.setNextFocusForwardId(R.id.sticker_description);
     ui.block(form, tags, WRAP_CONTENT);
@@ -142,7 +165,7 @@ public final class SaveActivity extends Screen {
     descriptionLabel.setLabelFor(R.id.sticker_description);
     form.addView(descriptionLabel);
     ui.gap(form, 9);
-    description = field(R.id.sticker_description, "写下画面、动作或图里的文字", edit);
+    description = field(R.id.sticker_description, "写下画面、动作或图里的文字");
     description.setGravity(Gravity.TOP | Gravity.START);
     description.setMinLines(3);
     description.setImeOptions(EditorInfo.IME_FLAG_NO_EXTRACT_UI);
@@ -153,10 +176,10 @@ public final class SaveActivity extends Screen {
     ui.root(this, root);
   }
 
-  private EditText field(int id, String hint, boolean edit) {
+  private EditText field(int id, String hint) {
     EditText input = ui.input(hint);
     input.setId(id);
-    input.setEnabled(!edit);
+    input.setEnabled(false);
     input.setBackground(ui.round(WHITE, 16));
     input.setPadding(ui.dp(14), ui.dp(13), ui.dp(14), ui.dp(13));
     input.setSingleLine(false);
@@ -166,6 +189,7 @@ public final class SaveActivity extends Screen {
   }
 
   private void load(Uri uri, boolean edit, boolean initial) {
+    boolean gallery = !edit && PhotoImport.fromGallery(this);
     pocket.reads.execute(
         () -> {
           try {
@@ -181,6 +205,8 @@ public final class SaveActivity extends Screen {
             Incoming incoming = edit ? null : Incoming.open(this, uri);
             boolean duplicate =
                 !edit && list.stream().anyMatch(s -> s.digest.equals(incoming.digest));
+            PhotoImport plan =
+                edit || duplicate ? PhotoImport.COPY : PhotoImport.inspect(this, uri, gallery);
             Sticker item = match;
             List<String> words = Tags.common(list);
             pocket.main.post(
@@ -191,29 +217,36 @@ public final class SaveActivity extends Screen {
                   }
                   image = incoming;
                   editing = item;
+                  source = plan;
                   if (initial && edit) {
                     tags.setText(item.tags);
                     tags.setSelection(tags.length());
                     description.setText(item.description);
                   }
-                  tags.setEnabled(true);
-                  description.setEnabled(true);
                   Pictures.show(preview, edit ? null : image.file, uri, 1160, true);
                   String format =
                       (edit ? item.mime : image.mime).substring(6).toUpperCase(Locale.ROOT);
-                  if (duplicate) {
-                    status.setText("图片已存在，保存会覆盖原有标签和描述");
-                    status.setTextColor(0xff94430b);
+                  if (plan.mode == PhotoImport.Mode.MOVE) {
+                    chooseImport(format);
                   } else {
-                    status.setText(
-                        getString(edit ? R.string.stored_image : R.string.new_image, format));
+                    if (duplicate) {
+                      status.setText("图片已存在，保存会覆盖原有标签和描述");
+                      status.setTextColor(0xff94430b);
+                    } else {
+                      int label =
+                          edit
+                              ? R.string.stored_image
+                              : plan.mode == PhotoImport.Mode.REGISTER
+                                  ? R.string.register_image
+                                  : R.string.new_image;
+                      status.setText(getString(label, format));
+                    }
+                    enableEditor();
                   }
                   if (delete != null) {
                     delete.setEnabled(true);
                     delete.setAlpha(1f);
                   }
-                  save.setEnabled(true);
-                  save.setAlpha(1f);
                   if (!words.isEmpty()) {
                     common.addView(ui.text("常用标签", 15, INK, true));
                     ui.gap(common, 6);
@@ -268,8 +301,117 @@ public final class SaveActivity extends Screen {
     }
   }
 
+  // On recreation, restore an in-progress choice only for the same MediaStore item and bytes.
+  private String photoKey() {
+    return source.item.toString() + "#" + image.digest;
+  }
+
+  private void enableEditor() {
+    tags.setEnabled(true);
+    description.setEnabled(true);
+    save.setEnabled(true);
+    save.setAlpha(1f);
+  }
+
+  // Only a verified, movable gallery original reaches this step. Chat shares, duplicates
+  // and existing album entries never consult or modify the user's gallery default.
+  private void chooseImport(String format) {
+    String key = photoKey();
+    Policy action =
+        key.equals(copyInstead)
+            ? Policy.COPY
+            : key.equals(confirmedPhoto) ? Policy.MOVE : PhotoImport.galleryDefault(this);
+    if (action != Policy.ASK) {
+      applyChoice(action, format);
+      return;
+    }
+    status.setText(getString(R.string.import_pending, format));
+    boolean restoring = key.equals(pendingPhoto);
+    Dialog dialog = new Dialog(this);
+    importDialog = dialog;
+    dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+    dialog.setOnCancelListener(d -> finish());
+    LinearLayout body = ui.box(true);
+    int widthDp = getResources().getConfiguration().screenWidthDp;
+    int inset = ui.dp(widthDp < 370 ? 12 : 18);
+    body.setPadding(inset, ui.dp(20), inset, ui.dp(18));
+    LinearLayout header = ui.box(false);
+    header.setPadding(ui.dp(2), 0, 0, 0);
+    header.addView(ui.logo(R.drawable.ic_meme_cat), ui.dp(36), ui.dp(36));
+    ui.gap(header, 10);
+    ui.fill(header, ui.text(getString(R.string.import_title), 20, INK, true), WRAP_CONTENT);
+    body.addView(header);
+    ui.gap(body, 14);
+    TextView cue = ui.text(getString(R.string.import_cue), 14, MUTED, false);
+    cue.setPadding(ui.dp(4), 0, 0, 0);
+    body.addView(cue);
+    ui.gap(body, 16);
+    choices = new ImportChoice(this);
+    if (restoring && pendingMove) choices.select(Policy.MOVE);
+    ui.block(body, choices, WRAP_CONTENT);
+    ui.gap(body, 5);
+    LinearLayout row = ui.box(false);
+    remember = new CheckBox(this);
+    remember.setId(R.id.import_remember);
+    remember.setText(R.string.import_remember);
+    remember.setTextSize(14);
+    remember.setTextColor(INK);
+    remember.setChecked(restoring && pendingRemember);
+    remember.setMinHeight(ui.dp(48));
+    ui.fill(row, remember, WRAP_CONTENT);
+    TextView hint = ui.text(getString(R.string.import_remember_hint), 12, MUTED, false);
+    hint.setPadding(ui.dp(4), 0, ui.dp(4), 0);
+    row.addView(hint);
+    row.setOnClickListener(v -> remember.toggle());
+    ui.block(body, row, WRAP_CONTENT);
+    ui.gap(body, 5);
+    LinearLayout actions = ui.box(false);
+    TextView cancel =
+        ui.button(getString(android.R.string.cancel), SOFT, INK, v -> dialog.cancel());
+    cancel.setId(R.id.import_cancel);
+    ui.fill(actions, cancel, ui.dp(48));
+    ui.gap(actions, 12);
+    TextView ok =
+        ui.button(
+            getString(R.string.import_accept),
+            VIOLET,
+            WHITE,
+            v -> {
+              if (!dialog.isShowing() || isFinishing() || isDestroyed()) return;
+              Policy choice = choices.selected();
+              if (remember.isChecked()) PhotoImport.setGalleryDefault(this, choice);
+              applyChoice(choice, format);
+              dialog.dismiss();
+            });
+    ok.setId(R.id.import_confirm);
+    ui.fill(actions, ok, ui.dp(48));
+    body.addView(actions);
+    ScrollView content = new ScrollView(this);
+    content.setBackground(ui.round(WHITE, 26));
+    content.setClipToOutline(true);
+    content.addView(body, MATCH_PARENT, WRAP_CONTENT);
+    dialog.setContentView(content);
+    Window window = dialog.getWindow();
+    window.setBackgroundDrawableResource(android.R.color.transparent);
+    int margin = widthDp < 370 ? 12 : 20;
+    window.setLayout(ui.dp(Math.min(380, widthDp - 2 * margin)), WRAP_CONTENT);
+    dialog.show();
+  }
+
+  private void applyChoice(Policy choice, String format) {
+    if (choice == Policy.COPY) {
+      copyInstead = photoKey();
+      source = PhotoImport.COPY;
+      status.setText(getString(R.string.new_image, format));
+    } else if (choice == Policy.MOVE) {
+      confirmedPhoto = photoKey();
+      status.setText(getString(R.string.move_image, format));
+    } else throw new IllegalArgumentException();
+    enableEditor();
+  }
+
   private void save() {
-    if (writing || image == null && editing == null) return;
+    if (!save.isEnabled() || writing || isFinishing() || isDestroyed()) return;
     String words = Tags.join(tags.getText().toString());
     String note = Tags.cleanDescription(description.getText().toString());
     if (words.isEmpty() && note.isEmpty()) {
@@ -277,58 +419,137 @@ public final class SaveActivity extends Screen {
       ui.toast("请填写标签或描述");
       return;
     }
+    askedRead = askedWrite = false;
     writing = true;
     if (delete != null) delete.setEnabled(false);
     save.setEnabled(false);
     save.setText("保存中");
     tags.setEnabled(false);
     description.setEnabled(false);
+    write();
+  }
+
+  private void write() {
+    awaitingPermission = false;
+    String words = Tags.join(tags.getText().toString());
+    String note = Tags.cleanDescription(description.getText().toString());
     pocket.writes.execute(
         () -> {
           try {
             boolean inserted = false;
             if (editing != null) pocket.catalog.edit(editing, words, note);
-            else inserted = pocket.catalog.save(image, words, note);
+            else inserted = pocket.catalog.save(image, words, note, source);
             if (image != null) image.close();
             pocket.changed();
             String msg =
-                editing != null ? "表情信息已更新" : inserted ? "已保存到「memeo」相册" : "图片已存在，已覆盖标签和描述";
+                editing != null
+                    ? "表情信息已更新"
+                    : !inserted
+                        ? "图片已存在，已覆盖标签和描述"
+                        : switch (source.mode) {
+                          case MOVE -> "原图已移到「memeo」相册";
+                          case REGISTER -> "已收录这张表情";
+                          case COPY -> "已保存到「memeo」相册";
+                        };
             pocket.main.post(
                 () -> {
-                  if (!isDestroyed()) {
+                  if (!isDestroyed() && !isFinishing()) {
                     ui.toast(msg);
                     finish();
                   }
                 });
           } catch (Exception e) {
-            pocket.main.post(
-                () -> {
-                  writing = false;
-                  if (isDestroyed()) {
-                    if (image != null) image.close();
-                    return;
-                  }
-                  tags.setEnabled(true);
-                  description.setEnabled(true);
-                  save.setEnabled(true);
-                  save.setText("保存");
-                  if (delete != null) delete.setEnabled(true);
-                  status.setText("保存失败，请检查图片是否存在和相册可用空间");
-                });
+            pocket.main.post(() -> failed(e));
           }
         });
+  }
+
+  private void failed(Exception error) {
+    if (isDestroyed() || isFinishing()) {
+      if (image != null) image.close();
+      return;
+    }
+    if (error instanceof PhotoImport.ReadRequired && !askedRead && Build.VERSION.SDK_INT >= 29) {
+      String permission =
+          Build.VERSION.SDK_INT >= 33
+              ? Manifest.permission.READ_MEDIA_IMAGES
+              : Manifest.permission.READ_EXTERNAL_STORAGE;
+      if (checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED) {
+        askedRead = awaitingPermission = true;
+        status.setText(R.string.read_explanation);
+        String[] permissions =
+            Build.VERSION.SDK_INT >= 34
+                ? new String[] {permission, Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED}
+                : new String[] {permission};
+        requestPermissions(permissions, READ_ITEM);
+        return;
+      }
+    }
+    if (error instanceof SecurityException denied
+        && source.mode == PhotoImport.Mode.MOVE
+        && !askedWrite) {
+      askedWrite = awaitingPermission = true;
+      requestWrite(Collections.singletonList(source.item), denied, this::permissionResult);
+      return;
+    }
+    writing = awaitingPermission = false;
+    tags.setEnabled(true);
+    description.setEnabled(true);
+    save.setEnabled(true);
+    if (delete != null) delete.setEnabled(true);
+    if (error instanceof PhotoImport.Changed) {
+      status.setText("无法确认原图或位置，请检查相册后重新选图");
+      save.setEnabled(false);
+    } else if (source.mode == PhotoImport.Mode.MOVE
+        && (error instanceof SecurityException
+            || error instanceof PhotoImport.ReadRequired
+            || error instanceof IllegalArgumentException)) {
+      // Do not silently copy when the user cancels a system permission dialog.
+      copyInstead = photoKey();
+      source = PhotoImport.COPY;
+      status.setText("原图未移动。再次点「保存」会保留原图并复制一份");
+    } else if (source.mode == PhotoImport.Mode.REGISTER) {
+      status.setText("请允许读取这张图片后重试，不会重复复制");
+    } else status.setText("保存失败，请检查图片是否存在和相册可用空间");
+    status.setTextColor(0xff94430b);
+    save.setText("保存");
+  }
+
+  private void permissionResult(boolean allowed) {
+    if (!awaitingPermission || isFinishing() || isDestroyed()) return;
+    if (allowed) write();
+    else if (askedWrite) failed(new SecurityException());
+    else failed(new PhotoImport.ReadRequired());
+  }
+
+  @Override
+  public void onRequestPermissionsResult(int code, String[] permissions, int[] grants) {
+    super.onRequestPermissionsResult(code, permissions, grants);
+    if (code == READ_ITEM && askedRead) {
+      boolean granted = false;
+      for (int value : grants) if (value == PackageManager.PERMISSION_GRANTED) granted = true;
+      permissionResult(granted);
+    }
   }
 
   @Override
   protected void onSaveInstanceState(Bundle out) {
     out.putBoolean("loadedEdit", editing != null);
+    out.putString("confirmedPhoto", confirmedPhoto);
+    out.putString("copyInstead", copyInstead);
+    if (importDialog != null && importDialog.isShowing()) {
+      out.putString("pendingPhoto", photoKey());
+      out.putBoolean("pendingMove", choices.selected() == Policy.MOVE);
+      out.putBoolean("pendingRemember", remember.isChecked());
+    }
     super.onSaveInstanceState(out);
   }
 
   @Override
   protected void onDestroy() {
     if (preview != null) Pictures.stop(preview);
-    if (image != null && !writing) image.close();
+    if (importDialog != null) importDialog.dismiss();
+    if (image != null && (!writing || awaitingPermission)) image.close();
     super.onDestroy();
   }
 }

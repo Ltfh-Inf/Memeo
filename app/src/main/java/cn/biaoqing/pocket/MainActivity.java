@@ -18,7 +18,7 @@ import java.util.List;
 import java.util.Objects;
 
 public final class MainActivity extends Screen {
-  private static final int PHOTO = 20;
+  private static final int PHOTO = 20, IMPORT_PHOTO = 21;
   private SearchPanel gallery;
   private final LinkedHashMap<Uri, Sticker> checked = new LinkedHashMap<>();
   private LinearLayout header, selectionBar;
@@ -286,11 +286,13 @@ public final class MainActivity extends Screen {
     if (code != PHOTO || result != RESULT_OK || intent == null) return;
     Uri uri = intent.getData();
     if (uri == null || !"content".equals(uri.getScheme())) return;
-    startActivity(
+    // SaveActivity identifies our picker flow by the system-provided calling package.
+    startActivityForResult(
         new Intent(this, SaveActivity.class)
             .setAction(Intent.ACTION_VIEW)
             .setDataAndType(uri, "image/*")
-            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
+        IMPORT_PHOTO);
   }
 
   private void instructions() {
@@ -300,7 +302,9 @@ public final class MainActivity extends Screen {
             "点主页底部「＋」选择图片，也可以在「其他应用打开」或系统分享里选择「"
                 + getString(R.string.save_to_app)
                 + "」。标签和描述至少填一项。多个标签用空格分隔。重复保存会覆盖原有标签和描述。\n\n"
-                + "点主页图片可编辑。长按进入多选，再点图片勾选或取消。切换搜索时保留已选项。点右上角「删除」并确认，会永久删除所选图片的相册副本和使用记录。其他文件夹里的原图不受影响。\n\n"
+                + "从相册导入本机原图时，可选「复制」或「移动」。复制会保留原图，移动后原位置不再留副本。勾选「记住本次选择」并确定，以后会沿用该方式。可在「设置 →"
+                + " 相册导入方式」中更改。点「保存」才会处理图片。QQ、微信和无法确认来源的图片会复制保存。\n\n"
+                + "点主页图片可编辑。长按进入多选，再点图片勾选或取消。切换搜索时保留已选项。点右上角「删除」并确认，会永久删除所选图片和使用记录，包括移动进来的原图。\n\n"
                 + "授予悬浮窗权限后，打开主页或手机重启解锁时会自动开启悬浮球。若手机有自启动管理，请允许「"
                 + getString(R.string.app_name)
                 + "」自启动。主页和通知栏可以临时关闭悬浮球。\n\n"

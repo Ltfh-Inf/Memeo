@@ -23,7 +23,7 @@ final class Catalog extends SQLiteOpenHelper {
   private final ContentResolver resolver;
 
   Catalog(Context app) {
-    super(app, "tags.db", null, 3);
+    super(app, "tags.db", null, 4);
     resolver = app.getContentResolver();
     setWriteAheadLoggingEnabled(true);
   }
@@ -33,7 +33,7 @@ final class Catalog extends SQLiteOpenHelper {
     db.execSQL(
         "CREATE TABLE tagged (id INTEGER PRIMARY KEY,digest TEXT NOT NULL,tags TEXT NOT NULL,mime"
             + " TEXT NOT NULL, uses INTEGER NOT NULL DEFAULT 0, last_used INTEGER NOT NULL DEFAULT"
-            + " 0, description TEXT NOT NULL DEFAULT '')");
+            + " 0, description TEXT NOT NULL DEFAULT '', added INTEGER NOT NULL DEFAULT 0)");
     db.execSQL("CREATE INDEX by_digest ON tagged(digest)");
   }
 
@@ -45,6 +45,9 @@ final class Catalog extends SQLiteOpenHelper {
     }
     if (oldVersion < 3) {
       db.execSQL("ALTER TABLE tagged ADD COLUMN description TEXT NOT NULL DEFAULT ''");
+    }
+    if (oldVersion < 4) {
+      db.execSQL("ALTER TABLE tagged ADD COLUMN added INTEGER NOT NULL DEFAULT 0");
     }
   }
 
@@ -61,10 +64,14 @@ final class Catalog extends SQLiteOpenHelper {
     return n;
   }
 
+  static String visibleFilter() {
+    if (Build.VERSION.SDK_INT >= 30) return "is_pending=0 AND is_trashed=0";
+    if (Build.VERSION.SDK_INT >= 29) return "is_pending=0";
+    return "1";
+  }
+
   private static String visible() {
-    if (Build.VERSION.SDK_INT >= 30) return " AND is_pending=0 AND is_trashed=0";
-    if (Build.VERSION.SDK_INT >= 29) return " AND is_pending=0";
-    return "";
+    return " AND " + visibleFilter();
   }
 
   // Start from our registrations, never enumerate unregistered photos in the album.
@@ -87,7 +94,9 @@ final class Catalog extends SQLiteOpenHelper {
                 digest == null ? null : new String[] {digest},
                 null,
                 null,
-                byUsage ? "uses DESC, last_used DESC, id DESC" : "id DESC")) {
+                byUsage
+                    ? "uses DESC, last_used DESC, added DESC, id DESC"
+                    : "added DESC, id DESC")) {
       while (c.moveToNext()) {
         long id = c.getLong(c.getColumnIndexOrThrow("id"));
         rows.add(
@@ -167,7 +176,7 @@ final class Catalog extends SQLiteOpenHelper {
     FAILED
   }
 
-  private static boolean inStickerAlbum(String location) {
+  static boolean inStickerAlbum(String location) {
     if (location == null || location.isEmpty()) return false;
     if (Build.VERSION.SDK_INT >= 29) {
       String path = location.endsWith("/") ? location : location + "/";
@@ -233,12 +242,31 @@ final class Catalog extends SQLiteOpenHelper {
   }
 
   boolean save(Incoming image, String tags, String description) throws IOException {
+    return save(image, tags, description, PhotoImport.COPY);
+  }
+
+  boolean save(Incoming image, String tags, String description, PhotoImport source)
+      throws IOException {
     ContentValues row = metadata(tags, description);
     for (Sticker s : list(image.digest, false)) {
       if (!exists(s)) continue;
       // The bytes are identical. Replace both fields, keeping the album URI and usage history.
       updateMetadata(s, row);
       return false;
+    }
+    if (source != PhotoImport.COPY) {
+      source.verify(resolver, image);
+      SQLiteDatabase db = getWritableDatabase();
+      db.beginTransaction();
+      try {
+        register(db, row, source.item, image);
+        // Prepare the local record before changing the file. A rejected update rolls it back.
+        if (source.mode == PhotoImport.Mode.MOVE) source.move(resolver);
+        db.setTransactionSuccessful();
+      } finally {
+        db.endTransaction();
+      }
+      return true;
     }
     String name =
         "BQ_"
@@ -273,11 +301,7 @@ final class Catalog extends SQLiteOpenHelper {
       SQLiteDatabase db = getWritableDatabase();
       db.beginTransaction();
       try {
-        row.put("id", id(dest));
-        row.put("digest", image.digest);
-        row.put("mime", image.mime);
-        if (db.insertWithOnConflict("tagged", null, row, SQLiteDatabase.CONFLICT_REPLACE) == -1)
-          throw new IOException("无法登记表情信息");
+        register(db, row, dest, image);
         if (Build.VERSION.SDK_INT >= 29) {
           ContentValues ready = new ContentValues();
           ready.put(IS_PENDING, 0);
@@ -292,5 +316,16 @@ final class Catalog extends SQLiteOpenHelper {
     } finally {
       if (!success) resolver.delete(dest, null, null);
     }
+  }
+
+  private void register(SQLiteDatabase db, ContentValues row, Uri dest, Incoming image)
+      throws IOException {
+    // Moving an old photo preserves its MediaStore ID, which is unrelated to import order.
+    row.put("added", System.currentTimeMillis());
+    row.put("id", id(dest));
+    row.put("digest", image.digest);
+    row.put("mime", image.mime);
+    if (db.insertWithOnConflict("tagged", null, row, SQLiteDatabase.CONFLICT_REPLACE) == -1)
+      throw new IOException("无法登记表情信息");
   }
 }

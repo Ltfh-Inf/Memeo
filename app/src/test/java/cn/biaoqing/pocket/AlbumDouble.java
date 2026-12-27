@@ -17,6 +17,31 @@ public final class AlbumDouble extends ContentProvider {
   boolean failPublish;
   boolean denyDelete;
   boolean moveBeforeDelete;
+  boolean moveBeforeUpdate;
+  boolean denyMove;
+  boolean ignoreMove;
+  boolean sharedOnly;
+  int moves;
+  Uri resolvedDocument;
+  ClipData requestedItems;
+  boolean enableWritePrompt;
+
+  @Override
+  public Bundle call(String method, String arg, Bundle extras) {
+    Bundle result = new Bundle();
+    if ("get_media_uri".equals(method)) result.putParcelable("uri", resolvedDocument);
+    if ("create_write_request".equals(method) && enableWritePrompt) {
+      requestedItems = extras.getParcelable("clip_data");
+      result.putParcelable(
+          "result",
+          android.app.PendingIntent.getActivity(
+              getContext(),
+              0,
+              new Intent(getContext(), MainActivity.class),
+              android.app.PendingIntent.FLAG_IMMUTABLE));
+    }
+    return result;
+  }
 
   void install(Pocket pocket) {
     ProviderInfo info = new ProviderInfo();
@@ -52,6 +77,16 @@ public final class AlbumDouble extends ContentProvider {
     if (failPublish) return 0;
     ContentValues row = rows.get(ContentUris.parseId(uri));
     if (row == null) return 0;
+    if (values.containsKey("relative_path")) {
+      if (denyMove) throw new SecurityException("Requires item access");
+      if (moveBeforeUpdate) row.put("relative_path", "Pictures/Edited/");
+      if (!where.startsWith("relative_path=? AND _display_name=?"))
+        throw new AssertionError("Unguarded move");
+      if (!args[0].equals(row.getAsString("relative_path"))
+          || !args[1].equals(row.getAsString("_display_name"))) return 0;
+      if (ignoreMove) return 1;
+      moves++;
+    }
     row.putAll(values);
     return 1;
   }
@@ -83,8 +118,9 @@ public final class AlbumDouble extends ContentProvider {
   public Cursor query(Uri uri, String[] projection, String where, String[] args, String sort) {
     if (Catalog.ALBUM.equals(uri)) albumQueries.incrementAndGet();
     if (!Catalog.ALBUM.equals(uri)) {
-      if (!Catalog.ALBUM.equals(ContentUris.removeId(uri)))
-        throw new AssertionError("Unexpected URI");
+      if (!Catalog.ALBUM.equals(ContentUris.removeId(uri))
+          && !android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI.equals(
+              ContentUris.removeId(uri))) throw new AssertionError("Unexpected URI");
       args = new String[] {String.valueOf(ContentUris.parseId(uri))};
     } else if (args == null || args.length == 0 || where == null || !where.contains("_id")) {
       throw new AssertionError("Unbounded media read");
@@ -92,6 +128,7 @@ public final class AlbumDouble extends ContentProvider {
     if (projection == null)
       projection = new String[] {"_id", "_display_name", "mime_type", "_size"};
     MatrixCursor cursor = new MatrixCursor(projection);
+    if (sharedOnly && Catalog.ALBUM.equals(uri)) return cursor;
     for (String arg : args) {
       long id = Long.parseLong(arg);
       ContentValues row = rows.get(id);

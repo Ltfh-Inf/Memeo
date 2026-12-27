@@ -10,4 +10,13 @@
     <item type="id" name="selection_mark" />
     <item type="id" name="sticker_tags" />
     <item type="id" name="sticker_description" />
+    <item type="id" name="import_save" />
+    <item type="id" name="import_ask" />
+    <item type="id" name="import_copy" />
+    <item type="id" name="import_move" />
+    <item type="id" name="import_remember" />
+    <item type="id" name="import_confirm" />
+    <item type="id" name="import_cancel" />
+    <item type="id" name="import_action" />
+    <item type="id" name="import_dropdown" />
 </resources>

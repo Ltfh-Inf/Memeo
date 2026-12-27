@@ -3,8 +3,14 @@ package cn.biaoqing.pocket;
 import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.PendingIntent;
+import android.app.RecoverableSecurityException;
+import android.content.Intent;
+import android.content.IntentSender;
 import android.content.pm.PackageManager;
+import android.net.Uri;
 import android.os.*;
+import android.provider.MediaStore;
 import android.view.ViewGroup;
 import android.widget.*;
 import java.util.ArrayList;
@@ -17,6 +23,41 @@ abstract class Screen extends Activity {
   Pocket pocket;
   Runnable afterGrant;
   private AlertDialog deleteDialog;
+  private static final int WRITE_ITEM = 95;
+  private Consumer<Boolean> writeResult;
+
+  // A moved photo can still belong to its original app. Only ask to modify these
+  // exact items; the caller rechecks each file before retrying the operation.
+  void requestWrite(List<Uri> items, SecurityException error, Consumer<Boolean> callback) {
+    if (isFinishing() || isDestroyed()) return;
+    try {
+      PendingIntent action;
+      if (Build.VERSION.SDK_INT >= 30) {
+        action = MediaStore.createWriteRequest(getContentResolver(), items);
+      } else if (Build.VERSION.SDK_INT == 29
+          && error instanceof RecoverableSecurityException recoverable) {
+        action = recoverable.getUserAction().getActionIntent();
+      } else {
+        callback.accept(false);
+        return;
+      }
+      writeResult = callback;
+      startIntentSenderForResult(action.getIntentSender(), WRITE_ITEM, null, 0, 0, 0);
+    } catch (RuntimeException | IntentSender.SendIntentException unavailable) {
+      writeResult = null;
+      callback.accept(false);
+    }
+  }
+
+  @Override
+  protected void onActivityResult(int code, int result, Intent data) {
+    super.onActivityResult(code, result, data);
+    if (code == WRITE_ITEM && writeResult != null) {
+      Consumer<Boolean> done = writeResult;
+      writeResult = null;
+      done.accept(result == RESULT_OK);
+    }
+  }
 
   void confirmDelete(Sticker item, Runnable onDeleted) {
     confirmDelete(Collections.singletonList(item), removed -> onDeleted.run());
@@ -86,15 +127,32 @@ abstract class Screen extends Activity {
     confirm.setText(R.string.deleting);
     dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setEnabled(false);
     dialog.setCancelable(false);
+    removeItems(dialog, items, onDeleted, items.size(), new ArrayList<>(), true);
+  }
+
+  private void removeItems(
+      AlertDialog dialog,
+      List<Sticker> items,
+      Consumer<List<Sticker>> onDeleted,
+      int total,
+      List<Sticker> removed,
+      boolean canAsk) {
     pocket.writes.execute(
         () -> {
-          List<Sticker> removed = new ArrayList<>();
+          List<Sticker> blocked = new ArrayList<>();
+          SecurityException denial = null;
           Catalog.DeleteResult result = Catalog.DeleteResult.FAILED;
           long nextProgress = SystemClock.uptimeMillis() + 250;
           for (int i = 0; i < items.size(); i++) {
             Sticker item = items.get(i);
             try {
               result = pocket.catalog.delete(item);
+            } catch (SecurityException e) {
+              if (canAsk) {
+                blocked.add(item);
+                if (denial == null) denial = e;
+              }
+              result = Catalog.DeleteResult.FAILED;
             } catch (java.io.IOException | RuntimeException e) {
               result = Catalog.DeleteResult.FAILED;
             }
@@ -104,19 +162,40 @@ abstract class Screen extends Activity {
               pocket.main.post(
                   () -> {
                     if (dialog.isShowing())
-                      confirm.setText(getString(R.string.delete_progress, current, items.size()));
+                      dialog
+                          .getButton(AlertDialog.BUTTON_POSITIVE)
+                          .setText(getString(R.string.delete_progress, current, items.size()));
                   });
               nextProgress = SystemClock.uptimeMillis() + 250;
             }
           }
+          SecurityException error = denial;
           Catalog.DeleteResult outcome = result;
-          pocket.changed();
           pocket.main.post(
               () -> {
-                if (isFinishing() || isDestroyed()) return;
-                dialog.dismiss();
-                ui.toast(deleteMessage(items.size(), removed.size(), outcome));
-                if (!removed.isEmpty()) onDeleted.accept(removed);
+                if (isFinishing() || isDestroyed()) {
+                  pocket.changed();
+                  return;
+                }
+                Runnable done =
+                    () -> {
+                      pocket.changed();
+                      dialog.dismiss();
+                      ui.toast(deleteMessage(total, removed.size(), outcome));
+                      if (!removed.isEmpty()) onDeleted.accept(removed);
+                    };
+                if (blocked.isEmpty()) done.run();
+                else {
+                  List<Uri> ids = new ArrayList<>();
+                  for (Sticker item : blocked) ids.add(item.uri);
+                  requestWrite(
+                      ids,
+                      error,
+                      allowed -> {
+                        if (allowed) removeItems(dialog, blocked, onDeleted, total, removed, false);
+                        else done.run();
+                      });
+                }
               });
         });
   }
