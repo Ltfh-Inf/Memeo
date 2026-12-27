@@ -69,7 +69,7 @@ final class UpdateSession {
             () -> {
               try {
                 MemeoRelease newest = task.latest();
-                boolean newer = MemeoRelease.compare(newest.version, BuildConfig.VERSION_NAME) > 0;
+                boolean newer = newest.isNewer();
                 finish(
                     task,
                     () -> {

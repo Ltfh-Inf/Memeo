@@ -12,6 +12,7 @@ import android.view.*;
 import android.widget.*;
 import java.io.*;
 import java.net.URL;
+import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.*;
@@ -33,22 +34,8 @@ public class UpdateTest {
   private Pocket app;
   private static final String HASH =
       "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
-  private static final String PREVIEW =
-      "<!-- memeo:changelog:begin -->\n"
-          + "### 更新内容\n"
-          + "- **搜索**　优化多个关键词的匹配顺序。\n"
-          + "- **预览**　改善动图预览的流畅度。\n"
-          + "- 修复部分机型的悬浮球显示问题。\n"
-          + "<!-- memeo:changelog:end -->\n"
-          + "### 📥 Download · 下载\n"
-          + "| OS | APK |\n"
-          + "<details>\n"
-          + "<summary>English release notes</summary>\n\n"
-          + "- Improve keyword search.\n"
-          + "- Smooth out GIF previews.\n"
-          + "- Fix the floating bubble on some devices.\n"
-          + "</details>\n"
-          + "<details><summary>SHA-256</summary>hidden</details>";
+  private static final String PREVIEW = "• 优化多个关键词的匹配顺序。\n• 改善动图预览的流畅度。";
+  private static final int CURRENT_CODE = BuildConfig.VERSION_CODE;
   private static final String NEXT = nextVersion();
 
   private static String nextVersion() {
@@ -71,22 +58,20 @@ public class UpdateTest {
   }
 
   private JSONObject metadata(String version, String body, long size) throws JSONException {
-    String filename = "Memeo-" + version + ".apk";
-    JSONObject asset =
-        new JSONObject()
-            .put("name", filename)
-            .put("state", "uploaded")
-            .put(
-                "browser_download_url",
-                MemeoRelease.SITE + "/download/v" + version + "/" + filename)
-            .put("size", size)
-            .put("digest", "sha256:" + HASH);
+    int order = MemeoRelease.compare(version, BuildConfig.VERSION_NAME);
+    JSONObject notes = new JSONObject().put("zh-CN", body);
+    if (!body.isEmpty()) {
+      notes
+          .put("zh-TW", "• 改善關鍵字搜尋。")
+          .put("en", "• Improve keyword search.\n• Smooth out GIF previews.")
+          .put("ja", "• 検索とプレビューの改善");
+    }
     return new JSONObject()
-        .put("draft", false)
-        .put("prerelease", false)
-        .put("tag_name", "v" + version)
-        .put("body", body)
-        .put("assets", new JSONArray().put(asset));
+        .put("version", version)
+        .put("versionCode", CURRENT_CODE + order)
+        .put("size", size)
+        .put("sha256", HASH)
+        .put("changelog", notes);
   }
 
   private MemeoRelease release(String version, String text, long size) throws JSONException {
@@ -95,9 +80,9 @@ public class UpdateTest {
 
   @Test
   public void versionsAndReleaseValidation() throws Exception {
-    assertTrue(MemeoRelease.compare("v0.2.10", "0.2.9") > 0);
+    assertTrue(MemeoRelease.compare("0.2.10", "0.2.9") > 0);
     assertTrue(MemeoRelease.compare("0.10.0", "0.9.99") > 0);
-    assertEquals(0, MemeoRelease.compare("v0.2.40", "0.2.40"));
+    assertEquals(0, MemeoRelease.compare("0.2.40", "0.2.40"));
     assertTrue(MemeoRelease.compare("0.2.39", "0.2.40") < 0);
     for (String tag : new String[] {"1.0", "1.0.0-rc.1", "v2.3.4/other", "1.2.1234567890", "1..2"})
       assertThrows(JSONException.class, () -> MemeoRelease.compare(tag, "0.2.40"));
@@ -106,19 +91,68 @@ public class UpdateTest {
           JSONException.class,
           () -> MemeoRelease.parse(metadata(NEXT, "", 3).put(field, true).toString()));
     assertThrows(JSONException.class, () -> MemeoRelease.parse("{}"));
+    for (Object value : new Object[] {0, -1, 1.5, "45", 4294967297L, JSONObject.NULL}) {
+      JSONObject json = metadata(NEXT, "", 3).put("versionCode", value);
+      assertThrows(JSONException.class, () -> MemeoRelease.parse(json.toString()));
+    }
+    for (String value : new String[] {"v1.0.0", "1.2.3/other", "1.0.0-beta", "1.2"}) {
+      JSONObject json = metadata(NEXT, "", 3).put("version", value);
+      assertThrows(JSONException.class, () -> MemeoRelease.parse(json.toString()));
+    }
+    assertTrue(release(NEXT, "", 3).isNewer());
+    assertFalse(release(BuildConfig.VERSION_NAME, "", 3).isNewer());
+    for (String version : new String[] {NEXT, "0.1.0"}) {
+      JSONObject json = metadata(version, "", 3).put("versionCode", CURRENT_CODE);
+      assertThrows(JSONException.class, () -> MemeoRelease.parse(json.toString()).isNewer());
+    }
+  }
+
+  @Test
+  public void versionFileIsTheOnlyLookupAndHasABoundedSize() throws Exception {
+    AtomicInteger calls = new AtomicInteger();
+    byte[] valid = metadata(NEXT, PREVIEW, 3).toString().getBytes(StandardCharsets.UTF_8);
+    AtomicReference<byte[]> response = new AtomicReference<>(valid);
+    UpdateClient client =
+        new UpdateClient(app) {
+          @Override
+          InputStream connect(String address) {
+            calls.incrementAndGet();
+            assertEquals(
+                "https://github.com/Ltfh-Inf/Memeo/releases/latest/download/version.json", address);
+            return new ByteArrayInputStream(response.get());
+          }
+        };
+    assertEquals(PREVIEW, client.latest().notes(Locale.CHINA));
+    response.set(new byte[128 * 1024 + 1]);
+    assertThrows(IOException.class, client::latest);
+    response.set("<html>not found</html>".getBytes(StandardCharsets.UTF_8));
+    assertThrows(JSONException.class, client::latest);
+    assertEquals(3, calls.get());
   }
 
   @Test
   public void malformedAssetKeepsOnlyTheCanonicalWebPage() throws Exception {
-    for (String field : new String[] {"name", "size", "digest", "state", "browser_download_url"}) {
-      JSONObject json = metadata(NEXT, "", 3);
-      json.getJSONArray("assets").getJSONObject(0).put(field, "https://example.org/bad");
-      json.put("html_url", "https://example.org/bad");
-      MemeoRelease result = MemeoRelease.parse(json.toString());
-      assertNull(result.sha256);
-      assertEquals("https://github.com/Ltfh-Inf/Memeo/releases/tag/v" + NEXT, result.page);
+    JSONObject json =
+        metadata(NEXT, "", 3)
+            .put("url", "https://example.org/bad")
+            .put("page", "https://example.org/bad")
+            .put("name", "../bad.apk");
+    MemeoRelease safe = MemeoRelease.parse(json.toString());
+    assertEquals("https://github.com/Ltfh-Inf/Memeo/releases/tag/v" + NEXT, safe.page);
+    assertEquals("Memeo-" + NEXT + ".apk", safe.name);
+    assertEquals(MemeoRelease.SITE + "/download/v" + NEXT + "/" + safe.name, safe.url);
+    for (Object bad : new Object[] {JSONObject.NULL, "3", 3.5, 0, -1, 129L * 1024 * 1024}) {
+      assertNull(MemeoRelease.parse(json.put("size", bad).toString()).sha256);
     }
-    assertNull(release(NEXT, "", 129L * 1024 * 1024).sha256);
+    json.put("size", 3);
+    for (Object bad :
+        new Object[] {JSONObject.NULL, HASH + "0", HASH.substring(1), "sha256:" + HASH}) {
+      assertNull(MemeoRelease.parse(json.put("sha256", bad).toString()).sha256);
+    }
+    assertEquals(
+        HASH,
+        MemeoRelease.parse(json.put("sha256", HASH.toUpperCase(Locale.ROOT)).toString()).sha256);
+    assertFalse(UpdateClient.allowed(new URL("https://api.github.com/repos/test")));
     assertTrue(UpdateClient.allowed(new URL("https://release-assets.githubusercontent.com/file")));
     for (String bad :
         new String[] {
@@ -130,23 +164,21 @@ public class UpdateTest {
   }
 
   @Test
-  public void multilingualNotesHaveNoDownloadTableOrMarkup() throws Exception {
+  public void localizedPlainTextNotesAndFallbacks() throws Exception {
     MemeoRelease r = release(NEXT, PREVIEW, 3);
-    String cn = r.notes(Locale.CHINA), en = r.notes(Locale.ENGLISH);
-    assertTrue(cn.contains("关键词"));
-    assertFalse(
-        cn.contains("<!--")
-            || cn.contains("**")
-            || cn.contains("Download")
-            || cn.contains("hidden"));
-    assertTrue(en.startsWith("• Improve"));
-    assertFalse(en.contains("hidden"));
-    assertEquals(en, r.notes(Locale.JAPAN));
-    assertEquals(
-        "修正済み",
-        release(NEXT, PREVIEW + "<details><summary>日本語</summary>修正済み</details>", 3)
-            .notes(Locale.JAPAN));
-    assertEquals("", release(NEXT, "", 3).notes(Locale.CHINA));
+    assertEquals(PREVIEW, r.notes(Locale.CHINA));
+    assertEquals("• 改善關鍵字搜尋。", r.notes(Locale.forLanguageTag("zh-Hant")));
+    assertEquals(r.notes(Locale.TAIWAN), r.notes(Locale.forLanguageTag("zh-HK")));
+    assertEquals("• 検索とプレビューの改善", r.notes(Locale.JAPAN));
+    assertTrue(r.notes(Locale.ENGLISH).startsWith("• Improve"));
+    assertEquals(r.notes(Locale.ENGLISH), r.notes(Locale.FRANCE));
+    JSONObject json = metadata(NEXT, PREVIEW, 3);
+    json.getJSONObject("changelog").put("zh-TW", "  ").put("ja", JSONObject.NULL);
+    MemeoRelease partial = MemeoRelease.parse(json.toString());
+    assertEquals(PREVIEW, partial.notes(Locale.TAIWAN));
+    assertEquals(r.notes(Locale.ENGLISH), partial.notes(Locale.JAPANESE));
+    json.remove("changelog");
+    assertEquals("", MemeoRelease.parse(json.toString()).notes(Locale.CHINA));
   }
 
   @Test
@@ -188,19 +220,23 @@ public class UpdateTest {
     String pkg = app.getPackageName();
     var pm = Shadows.shadowOf(app.getPackageManager());
     PackageInfo current = pm.getInternalMutablePackageInfo(pkg);
-    PackageInfo orig = info(pkg, 43, 1);
+    PackageInfo orig = info(pkg, CURRENT_CODE, 1);
     current.signatures = orig.signatures;
-    current.versionCode = 43;
+    current.versionCode = CURRENT_CODE;
     if (Build.VERSION.SDK_INT >= 28) current.signingInfo = orig.signingInfo;
     MemeoRelease target = release(NEXT, "", 3);
     for (PackageInfo bad :
         new PackageInfo[] {
-          info("other.package", 44, 1), info(pkg, 43, 1), info(pkg, 42, 1), info(pkg, 44, 2)
+          info("other.package", CURRENT_CODE + 1, 1),
+          info(pkg, CURRENT_CODE, 1),
+          info(pkg, CURRENT_CODE - 1, 1),
+          info(pkg, CURRENT_CODE + 1, 2),
+          info(pkg, CURRENT_CODE + 2, 1)
         }) {
       pm.setPackageArchiveInfo(apk.getAbsolutePath(), bad);
       assertThrows(UpdateClient.InvalidApk.class, () -> task.verify(apk, target));
     }
-    pm.setPackageArchiveInfo(apk.getAbsolutePath(), info(pkg, 44, 1));
+    pm.setPackageArchiveInfo(apk.getAbsolutePath(), info(pkg, CURRENT_CODE + 1, 1));
     assertThrows(UpdateClient.InvalidApk.class, () -> task.verify(apk, release("9.9.9", "", 3)));
     task.verify(apk, target);
     assertFalse(UpdateClient.sameSigners(null, orig.signatures));
@@ -337,7 +373,7 @@ public class UpdateTest {
   @Test
   @Config(qualifiers = "ja-rJP-w360dp-h720dp-xhdpi")
   public void japanese() throws Exception {
-    preview("ja", PREVIEW + "<details><summary>日本語</summary>検索とプレビューの改善</details>");
+    preview("ja", PREVIEW);
   }
 
   @Test

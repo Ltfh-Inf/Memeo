@@ -11,8 +11,8 @@ android {
         applicationId 'cn.biaoqing.pocket'
         minSdk 26
         targetSdk 35
-        versionCode 43
-        versionName '0.2.40'
+        versionCode 44
+        versionName '0.2.41'
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
@@ -25,8 +25,9 @@ dependencies {
     testImplementation "org.robolectric:robolectric:4.14.1"
 }
 
-// The private key is local to this workspace and is excluded from source archives.
-def signingDir = rootProject.file('.signing')
+// Release keys stay outside source control, including when the signing directory is external.
+def signingPath = providers.gradleProperty('memeoSigningDir')
+def signingDir = rootProject.file(signingPath.orElse('.signing').get())
 if (new File(signingDir, 'pocket.p12').exists() && new File(signingDir, 'password').exists()) {
     android {
         signingConfigs {
@@ -36,8 +37,55 @@ if (new File(signingDir, 'pocket.p12').exists() && new File(signingDir, 'passwor
                 keyAlias 'pocket'
                 keyPassword storePassword
                 storeType 'pkcs12'
+                enableV2Signing = true
+                enableV3Signing = true
             }
         }
         buildTypes.release.signingConfig signingConfigs.localRelease
     }
+
+    // Package the signed universal APK and its manifest together, ready for GitHub Releases.
+    androidComponents.onVariants(androidComponents.selector().withBuildType('release')) { variant ->
+        def apkDir = variant.artifacts.get(com.android.build.api.artifact.SingleArtifact.APK.INSTANCE)
+        def loader = variant.artifacts.getBuiltArtifactsLoader()
+        def version = android.defaultConfig.versionName
+        def notes = rootProject.file("release-notes/${version}.json")
+        def output = layout.buildDirectory.dir("outputs/github/v${version}")
+        def assets = tasks.register('githubReleaseAssets') {
+            inputs.dir(apkDir)
+            inputs.file(notes)
+            outputs.dir(output)
+            doLast {
+                def packages = loader.load(apkDir.get())?.elements
+                if (packages?.size() != 1) throw new GradleException('Expected one universal APK')
+                def info = packages.first()
+                def apk = new File(info.outputFile)
+                if (info.versionName != version || !(version ==~ /[0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9}/) ||
+                        info.versionCode <= 0 || apk.name.endsWith('-unsigned.apk') ||
+                        apk.length() <= 0 || apk.length() > 128L * 1024 * 1024) {
+                    throw new GradleException('Invalid release version, APK size or signing configuration')
+                }
+                def changelog = new groovy.json.JsonSlurper().parse(notes, 'UTF-8')
+                ['zh-CN', 'zh-TW', 'en', 'ja'].each { key ->
+                    def note = changelog[key]
+                    if (!(note instanceof String) || !note.trim() || note.length() > 5000) {
+                        throw new GradleException("Missing or invalid release notes for ${key}")
+                    }
+                }
+                def sha = java.security.MessageDigest.getInstance('SHA-256')
+                apk.eachByte(65536) { bytes, count -> sha.update(bytes, 0, count) }
+                def manifest = [version: version, versionCode: info.versionCode, size: apk.length(),
+                                sha256: sha.digest().encodeHex().toString(), changelog: changelog]
+                def json = groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson(manifest), true)
+                if (json.getBytes('UTF-8').length >= 128 * 1024) throw new GradleException('Manifest too large')
+                def dir = output.get().asFile
+                java.nio.file.Files.copy(apk.toPath(), new File(dir, "Memeo-${version}.apk").toPath(),
+                        java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+                new File(dir, 'version.json').setText(json + '\n', 'UTF-8')
+            }
+        }
+        tasks.matching { it.name == 'assembleRelease' }.configureEach { dependsOn(assets) }
+    }
+} else if (signingPath.isPresent()) {
+    throw new GradleException('Missing pocket.p12 or password in memeoSigningDir')
 }

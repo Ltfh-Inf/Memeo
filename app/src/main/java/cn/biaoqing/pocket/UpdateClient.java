@@ -41,8 +41,7 @@ class UpdateClient {
         || url.getUserInfo() != null
         || (url.getPort() != -1 && url.getPort() != 443)) return false;
     return switch (url.getHost().toLowerCase(Locale.ROOT)) {
-      case "api.github.com",
-              "github.com",
+      case "github.com",
               "release-assets.githubusercontent.com",
               "objects.githubusercontent.com",
               "github-releases.githubusercontent.com" ->
@@ -51,7 +50,7 @@ class UpdateClient {
     };
   }
 
-  private InputStream connect(String address) throws IOException {
+  InputStream connect(String address) throws IOException {
     URL url = new URL(address);
     for (int hop = 0; hop <= 5; hop++) {
       requireActive();
@@ -86,13 +85,13 @@ class UpdateClient {
   }
 
   MemeoRelease latest() throws IOException, JSONException {
-    try (InputStream in = connect(MemeoRelease.API)) {
+    try (InputStream in = connect(MemeoRelease.MANIFEST)) {
       ByteArrayOutputStream bytes = new ByteArrayOutputStream();
       byte[] block = new byte[8192];
       int n;
       while ((n = in.read(block)) != -1) {
         requireActive();
-        if (bytes.size() + n > 1024 * 1024) throw new IOException("Response too large");
+        if (bytes.size() + n > 128 * 1024) throw new IOException("Response too large");
         bytes.write(block, 0, n);
       }
       return MemeoRelease.parse(bytes.toString(StandardCharsets.UTF_8.name()));
@@ -184,9 +183,10 @@ class UpdateClient {
       if (candidate == null
           || !app.getPackageName().equals(candidate.packageName)
           || !release.version.equals(candidate.versionName)
-          || (modern
-              ? candidate.getLongVersionCode() <= installed.getLongVersionCode()
-              : candidate.versionCode <= installed.versionCode)
+          || (modern ? candidate.getLongVersionCode() : candidate.versionCode)
+              != release.versionCode
+          || release.versionCode
+              <= (modern ? installed.getLongVersionCode() : installed.versionCode)
           || !sameSigners(signers(installed), signers(candidate))) throw new InvalidApk();
     } catch (PackageManager.NameNotFoundException | RuntimeException invalid) {
       throw new InvalidApk();

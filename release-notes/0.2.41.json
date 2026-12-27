@@ -1,0 +1,6 @@
+{
+  "zh-CN": "• 检查更新时直接读取 GitHub 发布页的版本文件，避免因匿名 API 额度用尽而检查失败。\n• 更新说明跟随应用语言，支持简体中文、繁体中文、英语和日语。",
+  "zh-TW": "• 檢查更新時直接讀取 GitHub 發布頁面的版本檔案，避免因匿名 API 配額用盡而檢查失敗。\n• 更新說明會跟隨應用程式語言，支援簡體中文、繁體中文、英文和日文。",
+  "en": "• Memeo now checks for updates using a file on GitHub Releases, so GitHub’s anonymous API quota no longer affects update checks.\n• Release notes follow the app language and are available in Simplified Chinese, Traditional Chinese, English and Japanese.",
+  "ja": "• GitHub Releases のバージョンファイルから更新情報を取得するようになりました。GitHub の匿名 API の利用上限に達しても更新を確認できます。\n• 更新内容はアプリの言語に合わせて、簡体字中国語、繁体字中国語、英語、日本語で表示されます。"
+}
