@@ -2,7 +2,7 @@
 
 <h1 align="center">Memeo</h1>
 
-<p align="center">Find a meme and drag it into the chat you’re already in.</p>
+<p align="center">Find your meme in no time.</p>
 
 <p align="center"><strong>English</strong>　·　<a href="./README_zh_CN.md">简体中文</a>　·　<a href="./README_zh_TW.md">繁體中文</a>　·　<a href="./README_ja.md">日本語</a></p>
 
@@ -12,7 +12,12 @@
   <a href="./LICENSE"><img src="docs/images/license.svg" alt="MITNC-1.0"></a>
 </p>
 
-<p align="center"><a href="#features">Features</a> · <a href="#quick-start">Quick start</a> · <a href="#phone-compatibility">Phones</a> · <a href="#chat-compatibility">Chat compatibility</a> · <a href="#build-from-source">Build from source</a></p>
+<p align="center"><a href="#features">Features</a> · <a href="#quick-start">Quick start</a> · <a href="#compatibility">Compatibility</a> · <a href="#build-from-source">Build from source</a></p>
+
+<p align="center">
+  <strong>You can picture the perfect meme. But can you find it among the thousands you’ve saved?</strong><br>
+  Skip the endless scroll through your gallery. Save your memes in Memeo and <strong>find the one you want in an instant!</strong>
+</p>
 
 <p align="center">
   <picture>
@@ -24,48 +29,74 @@
 
 ## Features
 
-- **Search with what you remember.** Tag an image `cat` and describe it as “A black cat eating watermelon”. Search for `cat melon`. One word can match a tag and another can match the description.
+- **Search with what you remember.** Tag an image `cat` or add a description like “A black cat eating watermelon”. Search by keyword to find the meme.
 - **Stay in the conversation.** Open the floating bubble to see your nine most used memes and frequently used tags. Leave the search field blank to page through your library.
 - **Keep your library local.** Memeo requests no internet permission, reads no chat messages and needs no accessibility service. Tags, descriptions and usage history stay on your device.
 
 ## Quick start
 
-On first launch or your first import from another app, tap **Agree** to continue. **Exit** leaves the image untouched. The floating bubble stays off until you agree.
+### ① Save a meme
 
-1. **Add a meme.** Tap + on the home screen or choose “Save to Memeo” from another app’s share menu. Add at least one tag or a description.
-2. **Find it in a chat.** Allow Memeo to display over other apps, then tap the floating bubble in your chat. Press and hold to preview, slide to another image to compare, and release to close the preview.
-3. **Send it.** Start dragging immediately. When the panel moves aside, release over the message history. Tapping alone won’t send anything. To cancel, drag to the bottom and release when the bar turns red.
+Tap **+** at the bottom of Memeo’s home screen to pick an image from your gallery, or choose **Save to Memeo** from another app’s share menu. Add a tag or a description and tap **Save**.
 
-When a local gallery image can be moved, Memeo asks each time and preselects Copy. **Move puts the original in `Pictures/memeo/`. Deleting that meme later also deletes the original.** Change the import default or the app language in Settings.
+### ② Find a meme
 
-## Phone compatibility
+Tap **Enable** on Memeo’s home screen to turn on the floating bubble. Back in your chat, tap the bubble and type a keyword you remember.
 
-Memeo runs on **Android 8.0 and later**. There is no native app for iOS or HarmonyOS NEXT. You can organize and search your library without overlay permission. To use the bubble in another app, allow Memeo to display over other apps.
+### ③ Send a meme
 
-| Android version | What changes |
-| --- | --- |
-| 8.0–9 | Gallery imports use Copy only. Saving images requires storage permission. |
-| 10 and later | Choose Copy or Move for eligible local gallery originals. Images shared from QQ and WeChat are still copied. |
-| 13 and later | Set Memeo’s [app language](https://developer.android.com/guide/topics/resources/app-languages) in Android Settings. Turning on the bubble manually may prompt you to allow notifications. |
-| 14 and later | If Android asks for photo access, you can [allow selected photos only](https://developer.android.com/about/versions/14/changes/partial-photo-video-access). Include the original you’re importing. |
+Touch the meme and start dragging right away. Once the panel moves aside, release over the message history to send it without leaving the conversation.
 
-We verified **installation over the previous version, launch and the first-use disclaimer** for Memeo 0.2.39 on a Samsung Galaxy S24 Ultra (One UI 9.0, Android 17). We have no separate test results for Xiaomi HyperOS, ColorOS, OriginOS or MagicOS yet.
+**Tips**
 
-**Bubble missing after a restart?** Unlock your phone and open Memeo once. If the bubble returns, check whether your phone limits automatic startup or background activity for Memeo.
+- **Preview** — Press and hold to enlarge a meme. Slide to another meme to preview it, then lift your finger to close the preview.
+- **Cancel** — Drag to the bottom of the screen and release when the cancel bar turns red.
+- **Frequently used memes** — Open the bubble with the search field empty to see your nine most used memes.
 
-## Chat compatibility
+For first-time setup, overlay permissions and gallery import options, see the [user guide in Simplified Chinese](./使用说明.md).
 
-These results come from Android phone tests. Behavior can vary by OS and chat app version. The receiving app may ask for confirmation.
+## Compatibility
+
+### Operating systems
+
+| Platform | Availability |
+| --- | :---: |
+| Android | ✅ Android 8.0 or later |
+| iOS | No native app |
+| macOS | No native app |
+| Windows | No native app |
+| Linux | No native app |
+| HarmonyOS NEXT | No native app |
+
+### Interface languages
+
+Memeo follows your system preferences and falls back to English if none of your preferred languages are supported. To switch manually, open **Settings → Language**.
+
+| Language | Language menu |
+| --- | :---: |
+| ✅ 简体中文 | 设置 → 语言 |
+| ✅ 繁體中文 | 設定 → 語言 |
+| ✅ English | Settings → Language |
+| ✅ 日本語 | 設定 → 言語 |
+
+### Chat apps
+
+These results cover dragging images from Memeo’s floating bubble into a chat on Android. Behavior may vary by OS and app version.
 
 | App | Still images | Animated GIFs |
-| --- | --- | --- |
-| QQ | Sent, sometimes as stickers | Sent and played in the conversation |
-| WeChat | Sent | **May arrive as a still image or fail to send** |
+| --- | :---: | :---: |
+| QQ | ✅ Sent | ✅ Plays in chat |
+| WeChat | ✅ Sent | ⚠️ May appear as a still image or fail to send |
+| Telegram | Untested | Untested |
+| Facebook | Untested | Untested |
+| Messenger | Untested | Untested |
+| WhatsApp | Untested | Untested |
+| Discord | Untested | Untested |
+| LINE | Untested | Untested |
+| Instagram | Untested | Untested |
+| Signal | Untested | Untested |
 
-- **QQ** — Drop in the message history between the contact header and the input field. Dropping elsewhere may just open a full-size preview.
-- **WeChat** — To keep the animation, open **+ → Album** in the current chat and choose the original GIF from `memeo`.
-
-Other chat apps must support Android’s cross-app image drag and drop. Check the conversation before retrying to avoid sending a duplicate.
+Untested apps may work if they accept images dragged from other Android apps. Check the conversation before retrying to avoid sending a duplicate.
 
 ## Use and sharing
 
@@ -77,6 +108,29 @@ Open **Settings → Disclaimer** to review the full notice at any time. **Settin
 
 With JDK 17 and Android SDK 35 installed, run `./gradlew :app:assembleDebug` from the repository root. The debug APK appears in `app/build/outputs/apk/debug/`. See the [developer notes in Simplified Chinese](./docs/development.md) for tests and signing.
 
+## ❤️ Support Memeo
+
+If Memeo has helped you spend less time scrolling through your gallery and get a few more jokes in before the moment passes, give the project a star ⭐!
+
+You can also buy me a coffee ☕ to support ongoing development.
+
+Found a bug or have an idea for a new feature? Let me know in [Issues](https://github.com/Ltfh-Inf/Memeo/issues).
+
+**Every contribution helps Memeo grow.** Here’s what your support can help me do.
+
+- 🏪 Cover Google Play and Apple developer account fees and work toward publishing Memeo in both stores.
+- 💻 Bring Memeo to iOS, macOS and Windows.
+- 🛠️ Build new features, fix bugs and make Memeo easier to use.
+- 🌍 Add more languages and improve translations for users around the world.
+
+| WeChat Pay | Alipay |
+| :---: | :---: |
+| <img src="docs/images/memeo.png" alt="" width="108"><br>QR code pending | <img src="docs/images/memeo.png" alt="" width="108"><br>QR code pending |
+
+Thank you for every star ⭐, every suggestion and every cup of coffee ☕.
+
+*Donations are entirely optional and have no effect on how you use Memeo.*
+
 ## License
 
-Memeo’s original code and assets use the [MIT + NO CLAUDE 1.0](./LICENSE) source-available license. It excludes Anthropic and other parties defined in the license. Third-party components retain their own licenses.
+This project is licensed under the [MIT + NO CLAUDE License (MITNC-1.0)](./LICENSE).
