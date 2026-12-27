@@ -8,7 +8,6 @@
     <item type="id" name="cancel_selection" />
     <item type="id" name="delete_selection" />
     <item type="id" name="selection_mark" />
-    <item type="id" name="import_progress" />
     <item type="id" name="sticker_tags" />
     <item type="id" name="sticker_description" />
 </resources>

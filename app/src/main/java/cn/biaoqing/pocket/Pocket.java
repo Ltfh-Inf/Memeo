@@ -13,7 +13,6 @@ public final class Pocket extends Application {
   final ExecutorService images = Executors.newFixedThreadPool(3);
   final Handler main = new Handler(Looper.getMainLooper());
   Catalog catalog;
-  boolean importing;
   final java.util.Set<Runnable> changes = new java.util.HashSet<>();
 
   void changed() {

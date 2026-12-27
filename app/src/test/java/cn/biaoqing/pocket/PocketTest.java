@@ -15,7 +15,6 @@ import java.nio.file.Files;
 import java.util.*;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
-import java.util.zip.*;
 import org.junit.*;
 import org.junit.runner.RunWith;
 import org.robolectric.*;
@@ -680,41 +679,11 @@ public class PocketTest {
   }
 
   @Test
-  public void archiveCanReplaceTagsWithDescriptionOnly() throws Exception {
-    ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-    try (Incoming item = image();
-        ZipOutputStream zip = new ZipOutputStream(bytes)) {
-      db.save(item, "旧标签", "旧描述");
-      org.json.JSONObject entry =
-          new org.json.JSONObject()
-              .put("file", "sticker.png")
-              .put("description", "猫猫在被窝里偷看")
-              .put("sha256", item.digest);
-      org.json.JSONObject manifest =
-          new org.json.JSONObject()
-              .put("version", 1)
-              .put("items", new org.json.JSONArray().put(entry));
-      zip.putNextEntry(new ZipEntry("pocket.json"));
-      zip.write(manifest.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
-      zip.closeEntry();
-      CRC32 crc = new CRC32();
-      crc.update(png);
-      ZipEntry image = new ZipEntry("sticker.png");
-      image.setMethod(ZipEntry.STORED);
-      image.setSize(png.length);
-      image.setCrc(crc.getValue());
-      zip.putNextEntry(image);
-      zip.write(png);
-      zip.closeEntry();
+  public void savingSamePictureWithDescriptionOnlyReplacesItsTags() throws Exception {
+    try (Incoming item = image()) {
+      assertTrue(db.save(item, "旧标签", "旧描述"));
+      assertFalse(db.save(item, "", "猫猫在被窝里偷看"));
     }
-    PocketArchive.read(
-        new ByteArrayInputStream(bytes.toByteArray()),
-        (stream, name, tags, description, digest, index, total) -> {
-          try (Incoming item = Incoming.read(app, stream)) {
-            assertEquals(item.digest, digest);
-            assertFalse(db.save(item, tags, description));
-          }
-        });
     assertEquals("", db.list().get(0).tags);
     assertEquals("猫猫在被窝里偷看", db.list().get(0).description);
     assertEquals(1, album.rows.size());
@@ -2136,39 +2105,64 @@ public class PocketTest {
   }
 
   @Test
-  public void bottomAddOpensPhotoAndZipPickersAndShowsImportActivity() throws Exception {
+  public void bottomAddDirectlyPicksOnePhotoAndOpensTheEditor() throws Exception {
     try (var home = Robolectric.buildActivity(MainActivity.class).setup().visible()) {
       MainActivity activity = home.get();
       View root = activity.findViewById(android.R.id.content);
       ImageButton add = root.findViewById(R.id.add_sticker);
-      View progress = root.findViewById(R.id.import_progress);
       waitFor(() -> add.isShown() && add.getWidth() > 0);
+      assertEquals("添加表情", add.getContentDescription());
+      assertNotNull(add.getDrawable());
       assertNull(find(root, TextView.class, "＋ 保存"));
       assertEquals(bounds(root).centerX(), bounds(add).centerX(), 1);
       assertTrue(bounds(add).top > bounds(root).top + root.getHeight() * .75f);
-      assertFalse(progress.isShown());
-      for (int option = 0; option < 2; option++) {
-        touchAt(root, add, MotionEvent.ACTION_DOWN);
-        touchAt(root, add, MotionEvent.ACTION_UP);
-        Shadows.shadowOf(Looper.getMainLooper()).idle();
-        AlertDialog menu = org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog();
-        assertTrue(menu.isShowing());
-        assertEquals(2, menu.getListView().getCount());
-        Shadows.shadowOf(menu).clickOnItem(option);
-        Intent picker = Shadows.shadowOf(activity).getNextStartedActivity();
-        assertEquals(Intent.ACTION_OPEN_DOCUMENT, picker.getAction());
-        assertEquals(option == 0 ? "image/*" : "*/*", picker.getType());
-        menu.dismiss();
-      }
-      app.importing = true;
-      app.changed();
-      waitFor(progress::isShown);
-      assertFalse(add.isEnabled());
-      assertNull(add.getDrawable());
-      app.importing = false;
-      app.changed();
-      waitFor(() -> !progress.isShown() && add.isEnabled());
-      assertNotNull(add.getDrawable());
+      touchAt(root, add, MotionEvent.ACTION_DOWN);
+      touchAt(root, add, MotionEvent.ACTION_UP);
+      Shadows.shadowOf(Looper.getMainLooper()).idle();
+      var request = Shadows.shadowOf(activity).getNextStartedActivityForResult();
+      assertNotNull(request);
+      Intent picker = request.intent;
+      assertEquals(Intent.ACTION_OPEN_DOCUMENT, picker.getAction());
+      assertTrue(picker.hasCategory(Intent.CATEGORY_OPENABLE));
+      assertEquals("image/*", picker.getType());
+      assertFalse(picker.getBooleanExtra(Intent.EXTRA_ALLOW_MULTIPLE, false));
+      assertTrue(picker.filterEquals(Shadows.shadowOf(activity).getNextStartedActivity()));
+      Uri uri = addAlbumEntry();
+      activity.onActivityResult(request.requestCode, Activity.RESULT_OK, new Intent().setData(uri));
+      Intent editor = Shadows.shadowOf(activity).getNextStartedActivity();
+      assertEquals(SaveActivity.class.getName(), editor.getComponent().getClassName());
+      assertEquals(Intent.ACTION_VIEW, editor.getAction());
+      assertEquals(uri, editor.getData());
+      assertEquals(
+          Intent.FLAG_GRANT_READ_URI_PERMISSION,
+          editor.getFlags() & Intent.FLAG_GRANT_READ_URI_PERMISSION);
+      assertNull(Shadows.shadowOf(activity).getNextStartedActivity());
+      assertTrue(db.list().isEmpty());
+    }
+  }
+
+  @Test
+  public void cancellingPhotoPickerOrReturningUnrelatedDataDoesNothing() throws Exception {
+    try (var home = Robolectric.buildActivity(MainActivity.class).setup().visible()) {
+      MainActivity activity = home.get();
+      View add = activity.findViewById(R.id.add_sticker);
+      add.performClick();
+      var request = Shadows.shadowOf(activity).getNextStartedActivityForResult();
+      assertNotNull(request);
+      // Robolectric also records the initial picker in the ordinary activity queue.
+      assertTrue(request.intent.filterEquals(Shadows.shadowOf(activity).getNextStartedActivity()));
+      Intent data = new Intent().setData(addAlbumEntry());
+      activity.onActivityResult(request.requestCode, Activity.RESULT_CANCELED, data);
+      activity.onActivityResult(request.requestCode + 1, Activity.RESULT_OK, data);
+      activity.onActivityResult(request.requestCode, Activity.RESULT_OK, null);
+      activity.onActivityResult(request.requestCode, Activity.RESULT_OK, new Intent());
+      activity.onActivityResult(
+          request.requestCode,
+          Activity.RESULT_OK,
+          new Intent().setData(Uri.parse("file:///not-a-content-uri.png")));
+      assertNull(Shadows.shadowOf(activity).getNextStartedActivity());
+      assertTrue(add.isEnabled());
+      assertTrue(db.list().isEmpty());
     }
   }
 
@@ -2569,24 +2563,31 @@ public class PocketTest {
   }
 
   @Test
-  public void personalPack() throws Exception {
-    File pack = new File("../../表情口袋/我的36张表情.zip");
-    Assume.assumeTrue(pack.exists());
-    try (InputStream input = new FileInputStream(pack)) {
-      PocketArchive.read(
-          input,
-          (stream, name, tags, description, digest, index, total) -> {
-            try (Incoming incoming = Incoming.read(app, stream)) {
-              assertEquals(digest, incoming.digest);
-              assertEquals("", description);
-              assertTrue(db.save(incoming, tags, description));
-              assertEquals(
-                  "Pictures/memeo/", album.rows.get((long) index).getAsString("relative_path"));
-              assertArrayEquals(
-                  Files.readAllBytes(new File("../../表情", name).toPath()),
-                  Files.readAllBytes(album.file(index).toPath()));
-            }
-          });
+  public void personalPhotos() throws Exception {
+    File photos = new File("../../表情").getCanonicalFile();
+    File labels =
+        new File(
+            System.getenv()
+                .getOrDefault("MEMEO_TEST_LABELS", "../../meme-finder/.tools/pocket.json"));
+    Assume.assumeTrue(photos.isDirectory() && labels.isFile());
+    org.json.JSONArray samples =
+        new org.json.JSONObject(
+                new String(
+                    Files.readAllBytes(labels.toPath()), java.nio.charset.StandardCharsets.UTF_8))
+            .getJSONArray("items");
+    for (int index = 0; index < samples.length(); index++) {
+      org.json.JSONObject sample = samples.getJSONObject(index);
+      File photo = new File(photos, sample.getString("file")).getCanonicalFile();
+      assertEquals(photos, photo.getParentFile());
+      try (InputStream stream = new FileInputStream(photo);
+          Incoming incoming = Incoming.read(app, stream)) {
+        assertEquals(sample.getString("sha256"), incoming.digest);
+        assertTrue(db.save(incoming, sample.getString("tags"), sample.optString("description")));
+        long id = index + 1L;
+        assertEquals("Pictures/memeo/", album.rows.get(id).getAsString("relative_path"));
+        assertArrayEquals(
+            Files.readAllBytes(photo.toPath()), Files.readAllBytes(album.file(id).toPath()));
+      }
     }
     assertEquals(36, db.list().size());
     assertEquals(15, db.list().stream().filter(s -> s.mime.equals("image/gif")).count());
