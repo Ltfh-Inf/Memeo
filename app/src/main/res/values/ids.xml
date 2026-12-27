@@ -51,4 +51,17 @@
     <item type="id" name="batch_count" />
     <item type="id" name="batch_all" />
     <item type="id" name="batch_done" />
+    <item type="id" name="multi_all" />
+    <item type="id" name="multi_tags" />
+    <item type="id" name="multi_notes" />
+    <item type="id" name="multi_save" />
+    <item type="id" name="multi_back" />
+    <item type="id" name="multi_input" />
+    <item type="id" name="multi_undo" />
+    <item type="id" name="multi_prev" />
+    <item type="id" name="multi_next" />
+    <item type="id" name="multi_effect" />
+    <item type="id" name="multi_before" />
+    <item type="id" name="multi_after" />
+    <item type="id" name="multi_warning" />
 </resources>

@@ -7,7 +7,7 @@
 <p align="center"><strong>English</strong>　·　<a href="./README_zh_CN.md">简体中文</a>　·　<a href="./README_zh_TW.md">繁體中文</a>　·　<a href="./README_ja.md">日本語</a></p>
 
 <p align="center">
-  <img src="docs/images/version.svg" alt="v0.2.43">
+  <img src="docs/images/version.svg" alt="v0.2.44">
   <img src="docs/images/android.svg" alt="Android 8.0+">
   <a href="./LICENSE"><img src="docs/images/license.svg" alt="MITNC-1.0"></a>
 </p>
@@ -51,6 +51,7 @@ Touch the meme and start dragging right away. Once the panel moves aside, releas
 
 **Tips**
 
+- **Batch edit** — Hold a meme on the home screen to select several. Edit tags or descriptions, preview the changes on each image and undo the last edit.
 - **Preview** — Press and hold to enlarge a meme. Slide to another meme to preview it, then lift your finger to close the preview.
 - **Cancel** — Drag to the bottom of the screen and release when the cancel bar turns red.
 - **Frequently used memes** — Open the bubble with the search field empty to see your nine most used memes.

@@ -1,0 +1,69 @@
+<resources>
+    <string name="multi_tags">Edit tags</string>
+    <string name="multi_notes">Edit descriptions</string>
+    <string name="multi_all">Select all</string>
+    <string name="multi_none">Deselect all</string>
+    <string name="multi_append">Append</string>
+    <string name="multi_remove">Remove</string>
+    <string name="multi_replace">Replace</string>
+    <string name="multi_overwrite">Overwrite</string>
+    <string name="multi_clear">Clear</string>
+    <string name="multi_undo">Undo</string>
+    <string name="multi_undone">Edits undone</string>
+    <string name="multi_conflict">No changes applied. Refresh and try again.</string>
+    <plurals name="multi_tags_saved">
+        <item quantity="one">Updated tags on %1$d image</item>
+        <item quantity="other">Updated tags on %1$d images</item>
+    </plurals>
+    <plurals name="multi_notes_saved">
+        <item quantity="one">Updated descriptions on %1$d image</item>
+        <item quantity="other">Updated descriptions on %1$d images</item>
+    </plurals>
+    <string name="multi_more">+%1$d</string>
+    <string name="multi_existing">Existing tags</string>
+    <string name="multi_chip">%1$s\u2002%2$d</string>
+    <string name="multi_numbers">Count per tag</string>
+    <string name="multi_pick_remove">Select tags to remove</string>
+    <string name="multi_pick_one">Select a tag to replace</string>
+    <string name="multi_no_tags">No tags</string>
+    <string name="multi_no_note">No description</string>
+    <string name="multi_new_tag">Replace with</string>
+    <string name="multi_add_tags">Tags to add</string>
+    <string name="multi_same_tags">New tags</string>
+    <string name="multi_add_note">Append to descriptions</string>
+    <string name="multi_same_note">New description</string>
+    <string name="multi_sep">Spaces or commas</string>
+    <string name="multi_tag_limit">Character limit for this edit is %1$d.</string>
+    <string name="multi_add_hint">Keep existing tags and skip duplicates.</string>
+    <string name="multi_remove_hint">Remove only the selected tags. Keep other tags and descriptions.</string>
+    <string name="multi_replace_hint">Replace only “%1$s”. Keep other tags and descriptions.</string>
+    <string name="multi_overwrite_hint">Replace all tags on each image. Keep the descriptions.</string>
+    <string name="multi_note_hint">Add a new line at the end of each description. Keep all tags.</string>
+    <string name="multi_note_overwrite">Use the same new description for all selected images. Keep all tags.</string>
+    <string name="multi_clear_hint">Clear descriptions and keep all tags.</string>
+    <string name="multi_preview">Preview</string>
+    <string name="multi_before">Before</string>
+    <string name="multi_after">After</string>
+    <string name="multi_prev">Previous image</string>
+    <string name="multi_next">Next image</string>
+    <string name="multi_affected">To change %1$d</string>
+    <string name="multi_pending">Awaiting input</string>
+    <string name="multi_computing">Calculating…</string>
+    <string name="multi_unchanged">Unchanged</string>
+    <string name="multi_skipped">Skipped</string>
+    <string name="multi_skip">Skipping %1$d. Each image needs a tag or a description.</string>
+    <plurals name="multi_confirm_tags">
+        <item quantity="one">Overwrite tags on %1$d image?</item>
+        <item quantity="other">Overwrite tags on %1$d images?</item>
+    </plurals>
+    <plurals name="multi_confirm_notes">
+        <item quantity="one">Overwrite descriptions on %1$d image?</item>
+        <item quantity="other">Overwrite descriptions on %1$d images?</item>
+    </plurals>
+    <plurals name="multi_confirm_clear">
+        <item quantity="one">Clear descriptions on %1$d image?</item>
+        <item quantity="other">Clear descriptions on %1$d images?</item>
+    </plurals>
+    <string name="multi_ok_overwrite">Overwrite</string>
+    <string name="multi_ok_clear">Clear</string>
+</resources>

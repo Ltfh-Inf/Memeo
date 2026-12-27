@@ -1,0 +1,64 @@
+<resources>
+    <string name="multi_tags">タグを編集</string>
+    <string name="multi_notes">説明を編集</string>
+    <string name="multi_all">全選択</string>
+    <string name="multi_none">選択解除</string>
+    <string name="multi_append">追加</string>
+    <string name="multi_remove">削除</string>
+    <string name="multi_replace">置換</string>
+    <string name="multi_overwrite">上書き</string>
+    <string name="multi_clear">消去</string>
+    <string name="multi_undo">元に戻す</string>
+    <string name="multi_undone">編集を元に戻しました</string>
+    <string name="multi_conflict">一括編集できませんでした。変更はありません。再読み込みしてお試しください。</string>
+    <plurals name="multi_tags_saved">
+        <item quantity="other">%1$d 枚のタグを更新しました</item>
+    </plurals>
+    <plurals name="multi_notes_saved">
+        <item quantity="other">%1$d 枚の説明を更新しました</item>
+    </plurals>
+    <string name="multi_more">+%1$d</string>
+    <string name="multi_existing">現在のタグ</string>
+    <string name="multi_chip">%1$s\u2002%2$d</string>
+    <string name="multi_numbers">数字は画像の枚数</string>
+    <string name="multi_pick_remove">削除するタグを選択</string>
+    <string name="multi_pick_one">置き換えるタグを選択</string>
+    <string name="multi_no_tags">タグなし</string>
+    <string name="multi_no_note">説明なし</string>
+    <string name="multi_new_tag">置換後のタグ</string>
+    <string name="multi_add_tags">追加するタグ</string>
+    <string name="multi_same_tags">共通のタグ</string>
+    <string name="multi_add_note">説明の末尾に追加</string>
+    <string name="multi_same_note">共通の説明</string>
+    <string name="multi_sep">空白かコンマで区切る</string>
+    <string name="multi_tag_limit">一度に入力できるタグは %1$d 文字までです。</string>
+    <string name="multi_add_hint">元のタグは残し、同じタグは重複して追加しません。</string>
+    <string name="multi_remove_hint">選んだタグだけを削除し、ほかのタグと説明は残します。</string>
+    <string name="multi_replace_hint">「%1$s」だけを置き換え、ほかのタグと説明は残します。</string>
+    <string name="multi_overwrite_hint">すべてのタグを新しいタグで上書きします。説明は変わりません。</string>
+    <string name="multi_note_hint">元の説明の末尾に改行して追加します。タグは変わりません。</string>
+    <string name="multi_note_overwrite">選択した画像の説明を同じ内容で上書きします。タグは変わりません。</string>
+    <string name="multi_clear_hint">選んだ画像の説明を消去し、タグは残します。</string>
+    <string name="multi_preview">プレビュー</string>
+    <string name="multi_before">変更前</string>
+    <string name="multi_after">変更後</string>
+    <string name="multi_prev">前の画像</string>
+    <string name="multi_next">次の画像</string>
+    <string name="multi_affected">%1$d 枚を変更</string>
+    <string name="multi_pending">未入力</string>
+    <string name="multi_computing">計算中…</string>
+    <string name="multi_unchanged">変更なし</string>
+    <string name="multi_skipped">スキップ</string>
+    <string name="multi_skip">タグと説明の両方が空になる %1$d 枚はスキップします。</string>
+    <plurals name="multi_confirm_tags">
+        <item quantity="other">%1$d 枚のタグを上書きしますか？</item>
+    </plurals>
+    <plurals name="multi_confirm_notes">
+        <item quantity="other">%1$d 枚の説明を上書きしますか？</item>
+    </plurals>
+    <plurals name="multi_confirm_clear">
+        <item quantity="other">%1$d 枚の説明を消去しますか？</item>
+    </plurals>
+    <string name="multi_ok_overwrite">上書き</string>
+    <string name="multi_ok_clear">消去</string>
+</resources>

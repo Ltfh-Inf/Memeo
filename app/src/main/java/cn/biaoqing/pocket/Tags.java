@@ -49,6 +49,10 @@ final class Tags {
   }
 
   static List<String> common(List<Sticker> all, boolean byUsage) {
+    return new ArrayList<>(frequencies(all, byUsage).keySet());
+  }
+
+  static Map<String, Integer> frequencies(List<Sticker> all, boolean byUsage) {
     Map<String, Long> usage = new HashMap<>();
     Map<String, Integer> counts = new LinkedHashMap<>();
     Map<String, String> labels = new LinkedHashMap<>();
@@ -64,8 +68,8 @@ final class Tags {
         Comparator.<String>comparingLong(k -> usage.getOrDefault(k, 0L))
             .thenComparingInt(counts::get)
             .reversed());
-    List<String> result = new ArrayList<>();
-    for (String k : keys) result.add(labels.get(k));
+    Map<String, Integer> result = new LinkedHashMap<>();
+    for (String k : keys) result.put(labels.get(k), counts.get(k));
     return result;
   }
 }

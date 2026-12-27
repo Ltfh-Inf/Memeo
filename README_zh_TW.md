@@ -7,7 +7,7 @@
 <p align="center"><a href="./README.md">English</a>　·　<a href="./README_zh_CN.md">简体中文</a>　·　<strong>繁體中文</strong>　·　<a href="./README_ja.md">日本語</a></p>
 
 <p align="center">
-  <img src="docs/images/version.svg" alt="v0.2.43">
+  <img src="docs/images/version.svg" alt="v0.2.44">
   <img src="docs/images/android.svg" alt="Android 8.0+">
   <a href="./LICENSE"><img src="docs/images/license.svg" alt="MITNC-1.0"></a>
 </p>
@@ -51,6 +51,7 @@
 
 **操作小技巧**
 
+- **批次編輯**　在首頁長按一張表情進入多選，即可一起修改標籤或描述，逐張預覽結果。儲存後可復原上一次編輯。
 - **長按預覽**　按住表情不動即可放大，滑到其他表情可切換預覽，放開即可關閉。
 - **取消傳送**　將表情拖到螢幕底部的取消區，等底部提示列變紅再放開。
 - **常用表情**　不必輸入關鍵字，點開懸浮球就能看到最常用的 9 張表情。

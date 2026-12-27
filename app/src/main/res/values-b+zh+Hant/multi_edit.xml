@@ -1,0 +1,64 @@
+<resources>
+    <string name="multi_tags">編輯標籤</string>
+    <string name="multi_notes">編輯描述</string>
+    <string name="multi_all">全選</string>
+    <string name="multi_none">取消全選</string>
+    <string name="multi_append">追加</string>
+    <string name="multi_remove">移除</string>
+    <string name="multi_replace">替換</string>
+    <string name="multi_overwrite">覆寫</string>
+    <string name="multi_clear">清空</string>
+    <string name="multi_undo">復原</string>
+    <string name="multi_undone">已復原本次編輯</string>
+    <string name="multi_conflict">未能完成批次修改，已保留原紀錄。請重新整理後再試。</string>
+    <plurals name="multi_tags_saved">
+        <item quantity="other">已更新 %1$d 張表情的標籤</item>
+    </plurals>
+    <plurals name="multi_notes_saved">
+        <item quantity="other">已更新 %1$d 張表情的描述</item>
+    </plurals>
+    <string name="multi_more">+%1$d</string>
+    <string name="multi_existing">現有標籤</string>
+    <string name="multi_chip">%1$s\u2002%2$d</string>
+    <string name="multi_numbers">數字代表圖片張數</string>
+    <string name="multi_pick_remove">點選要移除的標籤</string>
+    <string name="multi_pick_one">點選一個原標籤</string>
+    <string name="multi_no_tags">無標籤</string>
+    <string name="multi_no_note">無描述</string>
+    <string name="multi_new_tag">替換為</string>
+    <string name="multi_add_tags">追加標籤</string>
+    <string name="multi_same_tags">統一標籤</string>
+    <string name="multi_add_note">在原描述後追加</string>
+    <string name="multi_same_note">統一描述</string>
+    <string name="multi_sep">以空格或逗號分隔</string>
+    <string name="multi_tag_limit">本次輸入的標籤不可超過 %1$d 個字元</string>
+    <string name="multi_add_hint">保留原標籤，已有的標籤不會重複加入。</string>
+    <string name="multi_remove_hint">只移除選取的標籤，其他標籤和描述維持不變。</string>
+    <string name="multi_replace_hint">只替換「%1$s」，保留其他標籤和描述。</string>
+    <string name="multi_overwrite_hint">新標籤將取代每張圖片的所有原標籤，描述不變。</string>
+    <string name="multi_note_hint">在每張圖片的原描述後另起一行，標籤不變。</string>
+    <string name="multi_note_overwrite">每張圖片將使用相同的新描述，原標籤不變。</string>
+    <string name="multi_clear_hint">清除所選圖片的描述，保留各自的標籤。</string>
+    <string name="multi_preview">修改預覽</string>
+    <string name="multi_before">修改前</string>
+    <string name="multi_after">修改後</string>
+    <string name="multi_prev">上一張</string>
+    <string name="multi_next">下一張</string>
+    <string name="multi_affected">將修改 %1$d 張</string>
+    <string name="multi_pending">待填寫</string>
+    <string name="multi_computing">計算中…</string>
+    <string name="multi_unchanged">維持不變</string>
+    <string name="multi_skipped">略過</string>
+    <string name="multi_skip">將略過 %1$d 張，確保每張表情至少保留標籤或描述其中一項。</string>
+    <plurals name="multi_confirm_tags">
+        <item quantity="other">覆寫 %1$d 張表情的標籤？</item>
+    </plurals>
+    <plurals name="multi_confirm_notes">
+        <item quantity="other">覆寫 %1$d 張表情的描述？</item>
+    </plurals>
+    <plurals name="multi_confirm_clear">
+        <item quantity="other">清空 %1$d 張表情的描述？</item>
+    </plurals>
+    <string name="multi_ok_overwrite">確認覆寫</string>
+    <string name="multi_ok_clear">確認清空</string>
+</resources>

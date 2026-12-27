@@ -65,7 +65,7 @@ final class PhotoImport {
 
   static boolean fromGallery(Activity a) {
     String caller = a.getCallingPackage();
-    if (a.getPackageName().equals(caller)) return true; // Our ACTION_OPEN_DOCUMENT result.
+    if (a.getPackageName().equals(caller)) return true; // Selection forwarded by our own photo picker.
     if (caller == null && Build.VERSION.SDK_INT >= 35) caller = a.getLaunchedFromPackage();
     if (caller == null) {
       // Never trust a referrer supplied as an intent extra.

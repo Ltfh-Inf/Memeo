@@ -7,7 +7,7 @@
 <p align="center"><a href="./README.md">English</a>　·　<strong>简体中文</strong>　·　<a href="./README_zh_TW.md">繁體中文</a>　·　<a href="./README_ja.md">日本語</a></p>
 
 <p align="center">
-  <img src="docs/images/version.svg" alt="v0.2.43">
+  <img src="docs/images/version.svg" alt="v0.2.44">
   <img src="docs/images/android.svg" alt="Android 8.0+">
   <a href="./LICENSE"><img src="docs/images/license.svg" alt="MITNC-1.0"></a>
 </p>
@@ -51,6 +51,7 @@
 
 **操作小技巧**
 
+- **批量编辑**　主页长按一张表情进入多选，可一起改标签或描述，逐张预览结果。保存后可撤销上一次编辑。
 - **长按预览**　按住表情不动即可放大，滑到其他表情可切换预览，松手关闭。
 - **取消发送**　把表情拖到屏幕底部的取消区，等底条变红再松手。
 - **常用表情**　不用输入关键词，点开悬浮球就能看到最常用的 9 张表情。

@@ -20,7 +20,12 @@ import java.util.Objects;
 public final class MainActivity extends EntryActivity {
   private static final int PHOTO = 20, IMPORT_PHOTO = 21;
   private SearchPanel gallery;
-  private final LinkedHashMap<Uri, Sticker> checked = new LinkedHashMap<>();
+  private Selection selection;
+  private LinkedHashMap<Uri, Sticker> checked;
+  private FrameLayout screen, home;
+  private BatchEditor editor;
+  private LinearLayout banner, actions, undoBar;
+  private TextView selectAll, savedMessage;
   private LinearLayout header, selectionBar;
   private TextView selectionCount;
   private TextView toggle, state;
@@ -31,6 +36,11 @@ public final class MainActivity extends EntryActivity {
   @Override
   void createContent(Bundle saved) {
     askingOverlay = saved != null && saved.getBoolean("asking");
+    selection =
+        getLastNonConfigurationInstance() instanceof Selection retained
+            ? retained
+            : new Selection();
+    checked = selection.checked;
     LinearLayout root = ui.box(true);
     header = ui.box(false);
     header.addView(ui.logo(R.drawable.ic_meme_header), ui.dp(39), ui.dp(39));
@@ -53,8 +63,7 @@ public final class MainActivity extends EntryActivity {
     header.addView(settings, ui.dp(44), ui.dp(44));
     root.addView(header);
     addSelectionBar(root);
-    ui.gap(root, 15);
-    LinearLayout banner = ui.box(false);
+    banner = ui.box(false);
     banner.setBackground(ui.round(INK, 19));
     banner.setPadding(ui.dp(15), ui.dp(13), ui.dp(12), ui.dp(13));
     LinearLayout title = ui.box(true);
@@ -66,68 +75,248 @@ public final class MainActivity extends EntryActivity {
     ui.gap(banner, 5);
     toggle = ui.button(getString(R.string.on), GOLD, INK, v -> changeBubble());
     banner.addView(toggle);
-    root.addView(banner);
+    LinearLayout.LayoutParams bannerPlace =
+        new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT);
+    bannerPlace.topMargin = ui.dp(15);
+    root.addView(banner, bannerPlace);
     ui.gap(root, 16);
     gallery = new SearchPanel(this);
     ui.weight(root, gallery);
-    FrameLayout screen = new FrameLayout(this);
-    screen.addView(root, MATCH_PARENT, MATCH_PARENT);
-    addButton(screen);
+    addActions(root);
+    screen = new FrameLayout(this);
+    home = new FrameLayout(this);
+    home.addView(root, MATCH_PARENT, MATCH_PARENT);
+    addButton(home);
+    screen.addView(home, MATCH_PARENT, MATCH_PARENT);
     ui.root(this, screen);
     if (saved != null) gallery.query.setText(saved.getString("q", ""));
-    if (getLastNonConfigurationInstance() instanceof List<?> retained) {
-      for (Object entry : retained) if (entry instanceof Sticker item) checked.put(item.uri, item);
-    }
     updateSelection();
+    if (selection.draft != null) showEditor();
+    selection.owner = this;
+    if (selection.result != null) finishWrite();
   }
 
   private void addSelectionBar(LinearLayout root) {
     selectionBar = ui.box(false);
-    TextView cancel = ui.button(getString(R.string.cancel), SOFT, INK, v -> cancelSelection());
+    TextView cancel = ui.button(getString(R.string.cancel), 0, MUTED, v -> cancelSelection());
     cancel.setId(R.id.cancel_selection);
-    cancel.setMinWidth(ui.dp(81));
-    selectionBar.addView(cancel);
+    cancel.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+    cancel.setPadding(0, 0, 0, 0);
+    ui.fill(selectionBar, cancel, WRAP_CONTENT);
     selectionCount = ui.text("", 18, INK, true);
     selectionCount.setId(R.id.selection_count);
     selectionCount.setGravity(Gravity.CENTER);
     selectionCount.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-    ui.fill(selectionBar, selectionCount, WRAP_CONTENT);
-    TextView remove =
+    selectionBar.addView(selectionCount);
+    selectAll = ui.button(getString(R.string.multi_all), 0, VIOLET, v -> toggleAll());
+    selectAll.setId(R.id.multi_all);
+    selectAll.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+    selectAll.setPadding(0, 0, 0, 0);
+    ui.fill(selectionBar, selectAll, WRAP_CONTENT);
+    ui.block(root, selectionBar, WRAP_CONTENT);
+  }
+
+  private void addActions(LinearLayout root) {
+    undoBar = ui.box(false);
+    undoBar.setBackground(ui.round(INK, 16));
+    undoBar.setPadding(ui.dp(14), ui.dp(3), ui.dp(3), ui.dp(3));
+    savedMessage = ui.text("", 14, WHITE, false);
+    savedMessage.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+    ui.fill(undoBar, savedMessage, WRAP_CONTENT);
+    TextView undo =
         ui.button(
-            getString(R.string.delete_selection),
-            0xffffedf0,
-            0xffba3044,
+            getString(R.string.multi_undo),
+            0,
+            GOLD,
             v -> {
-              if (!selecting()) return;
-              gallery.dismissTyping();
-              confirmDelete(
-                  new ArrayList<>(checked.values()),
-                  removed -> {
-                    for (Sticker item : removed) checked.remove(item.uri);
-                    updateSelection();
-                  });
+              if (selection.undo != null && !selection.busy) saveBatch(selection.undo, true);
             });
-    remove.setId(R.id.delete_selection);
-    remove.setMinWidth(ui.dp(81));
-    remove.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_trash, 0, 0, 0);
-    remove.setCompoundDrawablePadding(ui.dp(5));
-    selectionBar.addView(remove);
-    ui.block(root, selectionBar, ui.dp(50));
+    undo.setId(R.id.multi_undo);
+    undoBar.addView(undo);
+    root.addView(undoBar);
+    actions = ui.box(false);
+    actions.setElevation(ui.dp(4));
+    actions.setBackground(ui.round(WHITE, 20));
+    actions.setPadding(0, ui.dp(4), 0, ui.dp(4));
+    action(R.id.multi_tags, R.string.multi_tags, R.drawable.ic_edit_tags, () -> openEditor(true));
+    action(
+        R.id.multi_notes, R.string.multi_notes, R.drawable.ic_edit_notes, () -> openEditor(false));
+    action(
+        R.id.delete_selection,
+        R.string.delete_selection,
+        R.drawable.ic_trash,
+        () -> {
+          gallery.dismissTyping();
+          confirmDelete(
+              new ArrayList<>(checked.values()),
+              removed -> {
+                selection.undo = null;
+                for (Sticker item : removed) checked.remove(item.uri);
+                updateSelection();
+              });
+        });
+    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT);
+    lp.topMargin = ui.dp(10);
+    root.addView(actions, lp);
+  }
+
+  private void action(int id, int label, int drawable, Runnable run) {
+    if (actions.getChildCount() != 0) {
+      View divider = new View(this);
+      divider.setBackgroundColor(SOFT);
+      actions.addView(divider, ui.dp(1), ui.dp(28));
+    }
+    TextView button =
+        ui.button(
+            getString(label),
+            0,
+            id == R.id.delete_selection ? 0xffba3044 : VIOLET,
+            v -> {
+              if (selecting() && !selection.busy) run.run();
+            });
+    button.setId(id);
+    button.setTextSize(13);
+    button.setCompoundDrawablesRelativeWithIntrinsicBounds(0, drawable, 0, 0);
+    button.setCompoundDrawablePadding(ui.dp(5));
+    button.setPadding(ui.dp(2), ui.dp(9), ui.dp(2), ui.dp(9));
+    ui.fill(actions, button, WRAP_CONTENT);
+  }
+
+  private void openEditor(boolean tags) {
+    if (editor != null) return;
+    gallery.dismissTyping();
+    selection.draft = new BatchEdit(checked.values(), tags);
+    showEditor();
+  }
+
+  private void showEditor() {
+    home.setVisibility(View.GONE);
+    editor = new BatchEditor(this, selection.draft);
+    screen.addView(editor, MATCH_PARENT, MATCH_PARENT);
+    if (selection.busy) editor.saving();
+  }
+
+  void closeEditor() {
+    if (selection.busy || editor == null) return;
+    getSystemService(android.view.inputmethod.InputMethodManager.class)
+        .hideSoftInputFromWindow(screen.getWindowToken(), 0);
+    screen.removeView(editor);
+    editor = null;
+    selection.draft = null;
+    home.setVisibility(View.VISIBLE);
+    screen.requestFocus();
+    updateSelection();
+  }
+
+  // Keep large selections and the pending transaction out of Binder state. Attach only
+  // the current activity so a rotation cannot lose the result or submit the edit twice.
+  private static final class Selection {
+    final LinkedHashMap<Uri, Sticker> checked = new LinkedHashMap<>();
+    MainActivity owner;
+    BatchEdit draft;
+    BatchEdit.Plan undo, pending;
+    boolean busy, reverting;
+    Boolean result;
+
+    void write(Pocket app, BatchEdit.Plan plan, boolean reverse) {
+      busy = true;
+      reverting = reverse;
+      pending = plan;
+      app.writes.execute(
+          () -> {
+            boolean done;
+            try {
+              done = app.catalog.editBatch(plan, reverse);
+            } catch (java.io.IOException | RuntimeException failure) {
+              done = false;
+            }
+            boolean ok = done;
+            app.main.post(
+                () -> {
+                  result = ok;
+                  if (owner != null) owner.finishWrite();
+                  app.changed();
+                });
+          });
+    }
+  }
+
+  void saveBatch(BatchEdit.Plan plan, boolean reverse) {
+    if (selection.busy || plan.changes.isEmpty()) return;
+    if (editor != null) editor.saving();
+    selection.write(pocket, plan, reverse);
+    updateSelection();
+  }
+
+  private void finishWrite() {
+    boolean reverse = selection.reverting;
+    BatchEdit.Plan plan = selection.pending;
+    boolean ok = selection.result;
+    selection.busy = false;
+    selection.result = null;
+    selection.pending = null;
+    selection.undo = ok && !reverse ? plan : null;
+    if (ok) {
+      for (BatchEdit.Change change : plan.changes.values()) {
+        checked.replace(change.before.uri, reverse ? change.before : change.after);
+      }
+      gallery.applyEdits(plan, reverse);
+      if (reverse) ui.toast(getString(R.string.multi_undone));
+    } else {
+      ui.toast(getString(R.string.multi_conflict));
+      gallery.refresh();
+    }
+    closeEditor();
+    updateSelection();
   }
 
   @Override
   public Object onRetainNonConfigurationInstance() {
-    return selecting() ? new ArrayList<>(checked.values()) : null;
+    return selection;
+  }
+
+  @Override
+  protected void onDestroy() {
+    if (selection != null && selection.owner == this) selection.owner = null;
+    super.onDestroy();
   }
 
   boolean selecting() {
-    return !checked.isEmpty();
+    return checked != null && !checked.isEmpty();
   }
 
   void toggleSelection(Sticker item) {
+    if (selection.busy || editor != null) return;
     if (!selecting()) gallery.dismissTyping();
     if (checked.remove(item.uri) == null) checked.put(item.uri, item);
     updateSelection();
+  }
+
+  private void toggleAll() {
+    if (selection.busy || !selecting()) return;
+    gallery.dismissTyping();
+    boolean clear = allChecked();
+    for (int i = 0; i < gallery.grid.getCount(); i++) {
+      Sticker item = (Sticker) gallery.grid.getItemAtPosition(i);
+      if (clear) checked.remove(item.uri);
+      else checked.put(item.uri, item);
+    }
+    updateSelection();
+  }
+
+  private boolean allChecked() {
+    int total = gallery.grid.getCount();
+    if (total == 0 || checked.size() < total) return false;
+    for (int i = 0; i < total; i++)
+      if (!checked.containsKey(((Sticker) gallery.grid.getItemAtPosition(i)).uri)) return false;
+    return true;
+  }
+
+  void updateSelectAll() {
+    if (!selecting()) return;
+    selectAll.setText(allChecked() ? R.string.multi_none : R.string.multi_all);
+    selectAll.setEnabled(!selection.busy && gallery.grid.getCount() > 0);
+    selectAll.setAlpha(selectAll.isEnabled() ? 1f : .4f);
   }
 
   // Only an album refresh can invalidate a selection. Searching merely hides some rows.
@@ -139,7 +328,10 @@ public final class MainActivity extends EntryActivity {
       Sticker previous = checked.get(item.uri);
       if (previous != null
           && previous.digest.equals(item.digest)
-          && Objects.equals(previous.displayName, item.displayName)) valid.add(item.uri);
+          && Objects.equals(previous.displayName, item.displayName)) {
+        checked.put(item.uri, item);
+        valid.add(item.uri);
+      }
     }
     checked.keySet().retainAll(valid);
     if (oldSize != checked.size()) updateSelection();
@@ -147,21 +339,42 @@ public final class MainActivity extends EntryActivity {
 
   private void updateSelection() {
     boolean active = selecting();
+    banner.setVisibility(active ? View.GONE : View.VISIBLE);
+    actions.setVisibility(active ? View.VISIBLE : View.GONE);
+    actions.setAlpha(selection.busy ? .45f : 1f);
+    if (!active && !selection.busy) selection.undo = null;
+    undoBar.setVisibility(active && selection.undo != null ? View.VISIBLE : View.GONE);
+    if (selection.undo != null) {
+      BatchEdit.Plan plan = selection.undo;
+      savedMessage.setText(
+          selection.busy
+              ? getString(R.string.saving)
+              : getResources()
+                  .getQuantityString(
+                      plan.tags ? R.plurals.multi_tags_saved : R.plurals.multi_notes_saved,
+                      plan.changes.size(),
+                      plan.changes.size()));
+    }
     header.setVisibility(active ? View.GONE : View.VISIBLE);
     selectionBar.setVisibility(active ? View.VISIBLE : View.GONE);
     selectionCount.setText(getString(R.string.selection_count, checked.size()));
     add.setVisibility(active ? View.GONE : View.VISIBLE);
+    gallery.grid.setPadding(0, 0, 0, active ? 0 : ui.dp(78));
     gallery.showSelection(checked.keySet());
+    updateSelectAll();
   }
 
   private void cancelSelection() {
+    if (selection.busy) return;
     checked.clear();
     updateSelection();
   }
 
   @Override
   public void onBackPressed() {
-    if (selecting()) cancelSelection();
+    if (selection != null && selection.busy) return;
+    if (editor != null) closeEditor();
+    else if (selecting()) cancelSelection();
     else super.onBackPressed();
   }
 
@@ -170,7 +383,6 @@ public final class MainActivity extends EntryActivity {
     int margin = ui.dp(6);
     // Photos scroll behind the button. At the end the last row can move fully above it.
     gallery.grid.setClipToPadding(false);
-    gallery.grid.setPadding(0, 0, 0, size + margin + ui.dp(12));
     add = ui.iconButton(R.drawable.ic_add, R.string.add_sticker, v -> pickPhoto());
     add.setId(R.id.add_sticker);
     add.setBackgroundResource(R.drawable.add_background);
@@ -269,16 +481,7 @@ public final class MainActivity extends EntryActivity {
   }
 
   private void pickPhoto() {
-    Intent open =
-        new Intent(Intent.ACTION_OPEN_DOCUMENT)
-            .addCategory(Intent.CATEGORY_OPENABLE)
-            .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
-            .setType("image/*");
-    try {
-      startActivityForResult(open, PHOTO);
-    } catch (ActivityNotFoundException e) {
-      ui.toast(getString(R.string.no_picker));
-    }
+    if (!PhotoPicker.open(this, PHOTO)) ui.toast(getString(R.string.no_picker));
   }
 
   @Override

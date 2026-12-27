@@ -108,6 +108,10 @@ final class Catalog extends SQLiteOpenHelper {
                 c.getLong(c.getColumnIndexOrThrow("uses"))));
       }
     }
+    return available(rows, false);
+  }
+
+  private List<Sticker> available(List<Sticker> rows, boolean verifyName) {
     List<Sticker> available = new ArrayList<>();
     for (int from = 0; from < rows.size(); from += 300) {
       List<Sticker> chunk = rows.subList(from, Math.min(rows.size(), from + 300));
@@ -129,7 +133,9 @@ final class Catalog extends SQLiteOpenHelper {
       for (Sticker s : chunk) {
         long key = id(s.uri);
         if (!live.containsKey(key)) continue;
-        s.displayName = live.get(key);
+        if (verifyName) {
+          if (!Objects.equals(s.displayName, live.get(key))) continue;
+        } else s.displayName = live.get(key);
         available.add(s);
       }
     }
@@ -166,6 +172,34 @@ final class Catalog extends SQLiteOpenHelper {
   void edit(Sticker sticker, String tags, String description) throws IOException {
     if (!exists(sticker)) throw new IOException("图片已移除或无法读取");
     updateMetadata(sticker, metadata(tags, description));
+  }
+
+  // Never overwrite an intervening edit, including during undo. Validate album membership
+  // in bounded queries and commit only metadata, leaving files, order and usage unchanged.
+  boolean editBatch(BatchEdit.Plan plan, boolean undo) throws IOException {
+    List<Sticker> expected = new ArrayList<>();
+    for (BatchEdit.Change change : plan.changes.values())
+      expected.add(undo ? change.after : change.before);
+    if (expected.isEmpty() || available(expected, true).size() != expected.size()) return false;
+    SQLiteDatabase db = getWritableDatabase();
+    db.beginTransaction();
+    try {
+      for (BatchEdit.Change change : plan.changes.values()) {
+        Sticker old = undo ? change.after : change.before;
+        Sticker next = undo ? change.before : change.after;
+        int updated =
+            db.update(
+                "tagged",
+                metadata(next.tags, next.description),
+                "id=? AND digest=? AND tags=? AND description=?",
+                new String[] {String.valueOf(id(old.uri)), old.digest, old.tags, old.description});
+        if (updated != 1) return false;
+      }
+      db.setTransactionSuccessful();
+      return true;
+    } finally {
+      db.endTransaction();
+    }
   }
 
   enum DeleteResult {

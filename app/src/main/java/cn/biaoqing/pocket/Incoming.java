@@ -30,7 +30,7 @@ final class Incoming implements Closeable {
       if (picker || Intent.ACTION_VIEW.equals(action)) add(items, intent.getData());
       boolean share =
           Intent.ACTION_SEND.equals(action) || Intent.ACTION_SEND_MULTIPLE.equals(action);
-      if (!picker && share && intent.hasExtra(Intent.EXTRA_STREAM)) {
+      if ((picker || share) && intent.hasExtra(Intent.EXTRA_STREAM)) {
         Object extra = intent.getExtras().get(Intent.EXTRA_STREAM);
         if (extra instanceof List<?> many) {
           for (Object item : many) add(items, item);

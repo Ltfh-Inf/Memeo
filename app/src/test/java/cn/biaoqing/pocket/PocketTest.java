@@ -329,6 +329,285 @@ public class PocketTest {
   }
 
   @Test
+  @Config(qualifiers = "en-w320dp-h568dp-port-mdpi")
+  public void multiEditLargeSelectionSurvivesRotationDuringSave() throws Exception {
+    addBatch(105);
+    try (var page = Robolectric.buildActivity(MainActivity.class).setup().visible()) {
+      MainActivity home = page.get();
+      View root = home.findViewById(android.R.id.content);
+      GridView grid = find(root, SearchPanel.class, null).grid;
+      waitFor(
+          () ->
+              grid.getCount() == 105 && grid.getChildCount() > 0 && thumbnail(grid.getChildAt(0)));
+      beginSelection(grid, 0);
+      home.findViewById(R.id.multi_all).performClick();
+      home.findViewById(R.id.multi_notes).performClick();
+      find(root, TextView.class, home.getString(R.string.multi_append)).performClick();
+      EditText note = home.findViewById(R.id.multi_input);
+      note.setText("previous");
+      note.setText("Hello");
+      View save = home.findViewById(R.id.multi_save);
+      waitFor(save::isEnabled);
+      assertEquals("Hello", ((TextView) home.findViewById(R.id.multi_after)).getText().toString());
+      assertTrue(bounds(root).contains(bounds(home.findViewById(R.id.multi_effect))));
+      screenshot(root, "multi-small");
+      java.util.concurrent.CountDownLatch latch = new java.util.concurrent.CountDownLatch(1);
+      app.writes.execute(
+          () -> {
+            try {
+              latch.await(5, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+              Thread.currentThread().interrupt();
+            }
+          });
+      save.performClick();
+      try {
+        page.recreate();
+        assertFalse(page.get().findViewById(R.id.multi_save).isEnabled());
+      } finally {
+        latch.countDown();
+      }
+      waitFor(() -> page.get().findViewById(R.id.multi_undo).isShown());
+      for (Sticker sticker : db.list()) assertEquals("Hello", sticker.description);
+      page.get().findViewById(R.id.multi_undo).performClick();
+      waitFor(() -> !page.get().findViewById(R.id.multi_undo).isShown());
+      for (Sticker sticker : db.list()) assertEquals("", sticker.description);
+    }
+  }
+
+  @Test
+  public void multiEditExactTagsAndProtectLastSearchableField() throws Exception {
+    try (Incoming file = image()) {
+      db.save(file, "Cat 猫", "第一行");
+      db.save(file, "cat 猫猫", "");
+      db.save(file, "", "只有描述");
+    }
+    List<Sticker> items = db.list();
+    BatchEdit edit = new BatchEdit(items, true);
+    edit.inputs.put(edit.mode, "ＣＡＴ，开心 #开心");
+    BatchEdit.Plan add = edit.plan().calculate(items);
+    assertEquals("Cat 猫 开心", add.changes.get(items.get(2).uri).after.tags);
+    assertEquals("cat 猫猫 开心", add.changes.get(items.get(1).uri).after.tags);
+    assertEquals(2, (int) Tags.frequencies(items, false).get("cat"));
+    edit.mode = BatchEdit.Mode.REPLACE;
+    edit.source = "猫";
+    edit.inputs.put(edit.mode, "小猫 Cat");
+    BatchEdit.Plan replace = edit.plan().calculate(items);
+    assertEquals(1, replace.changes.size());
+    assertEquals("Cat 小猫", replace.changes.get(items.get(2).uri).after.tags);
+    edit.mode = BatchEdit.Mode.REMOVE;
+    edit.removing.addAll(Arrays.asList("cat", "猫猫"));
+    BatchEdit.Plan remove = edit.plan().calculate(items);
+    assertEquals(1, remove.changes.size());
+    assertEquals("猫", remove.changes.get(items.get(2).uri).after.tags);
+    assertEquals(Set.of(items.get(1).uri), remove.skipped);
+    edit.mode = BatchEdit.Mode.OVERWRITE;
+    edit.inputs.put(edit.mode, "新标签");
+    assertTrue(db.editBatch(edit.plan().calculate(items), false));
+    assertEquals(3, Tags.filter(db.list(), "新标签").size());
+    assertEquals("只有描述", db.list().get(0).description);
+    assertEquals(3, album.rows.size());
+  }
+
+  @Test
+  public void multiEditAndUndoAreAtomicAcrossAlbumChunksAndPreserveUsage() throws Exception {
+    addBatch(305);
+    List<Sticker> original = db.list();
+    BatchEdit edit = new BatchEdit(original, false);
+    edit.inputs.put(edit.mode, "共同描述");
+    BatchEdit.Plan plan = edit.plan().calculate(original);
+    db.recordUse(original.get(2));
+    assertTrue(db.editBatch(plan, false));
+    assertEquals(305, Tags.filter(db.list(), "共同描述").size());
+    assertEquals(1, db.byUsage().get(0).uses);
+    db.recordUse(original.get(2));
+    assertTrue(db.editBatch(plan, true));
+    assertEquals(2, db.byUsage().get(0).uses);
+    assertEquals(0, Tags.filter(db.list(), "共同描述").size());
+    album.rows.get(1L).put("is_trashed", 1);
+    assertFalse(db.editBatch(plan, false));
+    album.rows.get(1L).put("is_trashed", 0);
+    assertTrue(db.editBatch(plan, false));
+    db.edit(original.get(304), "其他", "单独修改");
+    assertFalse(db.editBatch(plan, true));
+    assertEquals(304, Tags.filter(db.list(), "共同描述").size());
+    assertEquals(1, Tags.filter(db.list(), "单独修改").size());
+    assertFalse(db.editBatch(plan, false));
+  }
+
+  @Test
+  public void multiEditSelectionAcrossSearchesRotationAndUndo() throws Exception {
+    saveDifferentPictures(4);
+    try (var controller = Robolectric.buildActivity(MainActivity.class).setup().visible()) {
+      MainActivity home = controller.get();
+      View root = home.findViewById(android.R.id.content);
+      SearchPanel panel = find(root, SearchPanel.class, null);
+      waitFor(() -> allLoaded(panel.grid, 4));
+      beginSelection(panel.grid, 0);
+      panel.query.setText("图2");
+      home.findViewById(R.id.multi_all).performClick();
+      assertEquals(
+          "已选 2 张", ((TextView) home.findViewById(R.id.selection_count)).getText().toString());
+      home.findViewById(R.id.multi_all).performClick();
+      assertEquals(
+          "已选 1 张", ((TextView) home.findViewById(R.id.selection_count)).getText().toString());
+      home.findViewById(R.id.multi_all).performClick();
+      home.findViewById(R.id.multi_tags).performClick();
+      assertFalse(home.findViewById(R.id.multi_save).isEnabled());
+      ((EditText) home.findViewById(R.id.multi_input)).setText("可爱，可爱 图2");
+      assertEquals(
+          "将修改 2 张", ((TextView) home.findViewById(R.id.multi_effect)).getText().toString());
+      home.findViewById(R.id.multi_next).performClick();
+      assertEquals("图2", ((TextView) home.findViewById(R.id.multi_before)).getText().toString());
+      find(root, TextView.class, "替换").performClick();
+      find(root, TextView.class, home.getString(R.string.multi_chip, "图2", 1)).performClick();
+      ((EditText) home.findViewById(R.id.multi_input)).setText("小鱼");
+      assertEquals(
+          "将修改 1 张", ((TextView) home.findViewById(R.id.multi_effect)).getText().toString());
+      controller.recreate();
+      MainActivity next = controller.get();
+      SearchPanel restored = find(next.findViewById(android.R.id.content), SearchPanel.class, null);
+      assertEquals("小鱼", ((EditText) next.findViewById(R.id.multi_input)).getText().toString());
+      assertEquals("图2", ((TextView) next.findViewById(R.id.multi_before)).getText().toString());
+      next.findViewById(R.id.multi_save).performClick();
+      waitFor(() -> next.findViewById(R.id.multi_undo).isShown() && restored.grid.getCount() == 0);
+      assertEquals(1, Tags.filter(db.list(), "小鱼").size());
+      assertEquals("图2", restored.query.getText().toString());
+      assertTrue(next.selecting());
+      next.findViewById(R.id.multi_undo).performClick();
+      waitFor(() -> !next.findViewById(R.id.multi_undo).isShown() && restored.grid.getCount() == 1);
+      assertEquals(0, Tags.filter(db.list(), "小鱼").size());
+      assertEquals(1, Tags.filter(db.list(), "图2").size());
+      next.findViewById(R.id.multi_tags).performClick();
+      next.onBackPressed();
+      assertTrue(next.selecting());
+      assertNull(next.findViewById(R.id.multi_input));
+    }
+  }
+
+  @Test
+  public void multiEditNotesAppendClearAndConfirmOnlyChangedItems() throws Exception {
+    try (Incoming file = image()) {
+      db.save(file, "", "唯一描述");
+      db.save(file, "摇摆", "原文");
+      db.save(file, "睡觉", "");
+    }
+    try (var controller = Robolectric.buildActivity(MainActivity.class).setup().visible()) {
+      MainActivity home = controller.get();
+      View root = home.findViewById(android.R.id.content);
+      SearchPanel panel = find(root, SearchPanel.class, null);
+      waitFor(() -> allLoaded(panel.grid, 3));
+      beginSelection(panel.grid, 0);
+      home.findViewById(R.id.multi_all).performClick();
+      home.findViewById(R.id.multi_notes).performClick();
+      ((EditText) home.findViewById(R.id.multi_input)).setText("统一内容");
+      home.findViewById(R.id.multi_save).performClick();
+      AlertDialog dialog = ShadowAlertDialog.getLatestAlertDialog();
+      dialog.getButton(AlertDialog.BUTTON_NEGATIVE).performClick();
+      waitFor(() -> !dialog.isShowing());
+      assertEquals(0, Tags.filter(db.list(), "统一内容").size());
+      find(root, TextView.class, "追加").performClick();
+      ((EditText) home.findViewById(R.id.multi_input)).setText("  追加内容  ");
+      home.findViewById(R.id.multi_next).performClick();
+      assertEquals(
+          "原文\n追加内容", ((TextView) home.findViewById(R.id.multi_after)).getText().toString());
+      find(root, TextView.class, "覆盖").performClick();
+      assertEquals("统一内容", ((EditText) home.findViewById(R.id.multi_input)).getText().toString());
+      find(root, TextView.class, "清空").performClick();
+      assertEquals(
+          "将修改 1 张", ((TextView) home.findViewById(R.id.multi_effect)).getText().toString());
+      assertTrue(home.findViewById(R.id.multi_warning).isShown());
+      home.findViewById(R.id.multi_save).performClick();
+      AlertDialog clear = ShadowAlertDialog.getLatestAlertDialog();
+      clear.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+      waitFor(() -> home.findViewById(R.id.multi_undo).isShown());
+      assertEquals("唯一描述", db.list().get(2).description);
+      assertEquals("", db.list().get(1).description);
+      home.findViewById(R.id.multi_notes).performClick();
+      find(root, TextView.class, "追加").performClick();
+      ((EditText) home.findViewById(R.id.multi_input)).setText("新内容");
+      home.findViewById(R.id.multi_save).performClick();
+      waitFor(() -> home.findViewById(R.id.multi_input) == null);
+      assertEquals("唯一描述\n新内容", db.list().get(2).description);
+      assertEquals("新内容", db.list().get(1).description);
+      assertEquals("摇摆", db.list().get(1).tags);
+    }
+  }
+
+  private void registerGallery(String packageName, String action) {
+    android.content.pm.ResolveInfo appInfo = new android.content.pm.ResolveInfo();
+    appInfo.activityInfo = new android.content.pm.ActivityInfo();
+    appInfo.activityInfo.packageName = packageName;
+    appInfo.activityInfo.name = packageName + ".Select";
+    appInfo.activityInfo.exported = true;
+    appInfo.activityInfo.applicationInfo = new android.content.pm.ApplicationInfo();
+    appInfo.activityInfo.applicationInfo.packageName = packageName;
+    appInfo.activityInfo.applicationInfo.flags |= android.content.pm.ApplicationInfo.FLAG_SYSTEM;
+    appInfo.isDefault = true;
+    Intent intent = new Intent(action).setType("image/*");
+    if (Intent.ACTION_GET_CONTENT.equals(action)) intent.addCategory(Intent.CATEGORY_OPENABLE);
+    Shadows.shadowOf(app.getPackageManager()).addResolveInfoForIntent(intent, appInfo);
+  }
+
+  @Test
+  public void photoPickerPrefersInstalledGalleryAndHonorsCancel() {
+    registerGallery("com.google.android.apps.photos", Intent.ACTION_PICK);
+    registerGallery("com.sec.android.gallery3d", Intent.ACTION_PICK);
+    try (var controller = Robolectric.buildActivity(MainActivity.class).setup().visible()) {
+      MainActivity home = controller.get();
+      home.findViewById(R.id.add_sticker).performClick();
+      var request = Shadows.shadowOf(home).getNextStartedActivityForResult();
+      assertEquals("com.sec.android.gallery3d", request.intent.getPackage());
+      assertEquals(Intent.ACTION_PICK, request.intent.getAction());
+      assertTrue(request.intent.getBooleanExtra(Intent.EXTRA_ALLOW_MULTIPLE, false));
+      home.onActivityResult(request.requestCode, Activity.RESULT_CANCELED, null);
+      assertNull(Shadows.shadowOf(home).getNextStartedActivityForResult());
+    }
+  }
+
+  @Test
+  public void photoPickerWorksWithGalleryContentEntryAndStreamArray() {
+    registerGallery("com.miui.gallery", Intent.ACTION_GET_CONTENT);
+    Intent choice = PhotoPicker.gallery(app.getPackageManager());
+    assertNotNull(choice);
+    assertEquals(Intent.ACTION_GET_CONTENT, choice.getAction());
+    assertEquals("com.miui.gallery", choice.getPackage());
+    Uri one = addAlbumEntry(), two = addAlbumEntry();
+    Intent result =
+        new Intent()
+            .putParcelableArrayListExtra(
+                Intent.EXTRA_STREAM, new ArrayList<>(Arrays.asList(one, two, one)));
+    assertEquals(Arrays.asList(one, two), Incoming.sources(result, true));
+  }
+
+  public static class PickerHost extends Activity {
+    final List<Intent> tried = new ArrayList<>();
+
+    @Override
+    public void startActivityForResult(Intent request, int code) {
+      tried.add(request);
+      if (request.getPackage() != null) throw new SecurityException();
+      if (!Intent.ACTION_OPEN_DOCUMENT.equals(request.getAction()))
+        throw new ActivityNotFoundException();
+    }
+  }
+
+  @Test
+  public void photoPickerUnavailableFallsBackToMultiSelectDocuments() {
+    registerGallery("com.sec.android.gallery3d", Intent.ACTION_PICK);
+    try (var c = Robolectric.buildActivity(PickerHost.class).setup()) {
+      assertTrue(PhotoPicker.open(c.get(), 20));
+      List<Intent> tried = c.get().tried;
+      assertEquals("com.sec.android.gallery3d", tried.get(0).getPackage());
+      assertEquals(android.provider.MediaStore.ACTION_PICK_IMAGES, tried.get(1).getAction());
+      Intent last = tried.get(tried.size() - 1);
+      assertEquals(Intent.ACTION_OPEN_DOCUMENT, last.getAction());
+      assertTrue(last.hasCategory(Intent.CATEGORY_OPENABLE));
+      assertTrue(last.getBooleanExtra(Intent.EXTRA_ALLOW_MULTIPLE, false));
+    }
+  }
+
+  @Test
   public void batchDeleteAcrossSearchesKeepsUncheckedPicturesAndCancelKeepsSelection()
       throws Exception {
     saveDifferentPictures(4);
@@ -444,6 +723,9 @@ public class PocketTest {
       waitFor(
           () -> grid.getCount() == 36 && grid.getChildCount() > 0 && thumbnail(grid.getChildAt(0)));
       beginSelection(grid, 0);
+      // Entering selection replaces the banner and add button with a bottom toolbar.
+      // Let GridView finish its resize before asking it to jump to the last row.
+      waitFor(() -> !grid.isLayoutRequested() && home.findViewById(R.id.multi_tags).getWidth() > 0);
       grid.setSelection(35);
       waitFor(
           () ->
@@ -1760,6 +2042,16 @@ public class PocketTest {
     if (grid.getChildCount() != count) return false;
     for (int i = 0; i < count; i++) if (!thumbnail(grid.getChildAt(i))) return false;
     return true;
+  }
+
+  private int loadedEditorPhotos(View v) {
+    if (v instanceof ImageView photo && photo.getTag() != null && thumbnail(v)) return 1;
+    int loaded = 0;
+    if (v instanceof ViewGroup group) {
+      for (int i = 0; i < group.getChildCount(); i++)
+        loaded += loadedEditorPhotos(group.getChildAt(i));
+    }
+    return loaded;
   }
 
   private boolean thumbnail(View v) {
@@ -3147,10 +3439,11 @@ public class PocketTest {
       var request = Shadows.shadowOf(activity).getNextStartedActivityForResult();
       assertNotNull(request);
       Intent picker = request.intent;
-      assertEquals(Intent.ACTION_OPEN_DOCUMENT, picker.getAction());
-      assertTrue(picker.hasCategory(Intent.CATEGORY_OPENABLE));
+      assertEquals(android.provider.MediaStore.ACTION_PICK_IMAGES, picker.getAction());
       assertEquals("image/*", picker.getType());
-      assertTrue(picker.getBooleanExtra(Intent.EXTRA_ALLOW_MULTIPLE, false));
+      assertEquals(
+          android.provider.MediaStore.getPickImagesMaxLimit(),
+          picker.getIntExtra(android.provider.MediaStore.EXTRA_PICK_IMAGES_MAX, 0));
       assertTrue(picker.filterEquals(Shadows.shadowOf(activity).getNextStartedActivity()));
       Uri uri = addAlbumEntry();
       activity.onActivityResult(request.requestCode, Activity.RESULT_OK, new Intent().setData(uri));
@@ -3835,6 +4128,23 @@ public class PocketTest {
       tapItem(grid, 6);
       Shadows.shadowOf(Looper.getMainLooper()).idleFor(150, TimeUnit.MILLISECONDS);
       screenshot(root, "multi");
+      root.findViewById(R.id.multi_tags).performClick();
+      ((EditText) root.findViewById(R.id.multi_input)).setText("常用");
+      waitFor(() -> loadedEditorPhotos(find(root, BatchEditor.class, null)) == 5);
+      View effect = root.findViewById(R.id.multi_effect);
+      assertTrue(bounds(root).contains(bounds(effect)));
+      assertTrue(
+          effect.getWidth()
+              >= ((TextView) effect)
+                  .getPaint()
+                  .measureText(((TextView) effect).getText().toString()));
+      screenshot(root, "multi-tags");
+      root.findViewById(R.id.multi_back).performClick();
+      root.findViewById(R.id.multi_notes).performClick();
+      ((EditText) root.findViewById(R.id.multi_input)).setText("可可爱爱的日常反应");
+      waitFor(() -> loadedEditorPhotos(find(root, BatchEditor.class, null)) == 5);
+      screenshot(root, "multi-notes");
+      root.findViewById(R.id.multi_back).performClick();
       root.findViewById(R.id.delete_selection).performClick();
       AlertDialog batch = ShadowAlertDialog.getLatestAlertDialog();
       GridView review = batch.findViewById(R.id.delete_preview);

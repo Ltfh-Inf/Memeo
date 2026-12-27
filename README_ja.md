@@ -7,7 +7,7 @@
 <p align="center"><a href="./README.md">English</a>　·　<a href="./README_zh_CN.md">简体中文</a>　·　<a href="./README_zh_TW.md">繁體中文</a>　·　<strong>日本語</strong></p>
 
 <p align="center">
-  <img src="docs/images/version.svg" alt="v0.2.43">
+  <img src="docs/images/version.svg" alt="v0.2.44">
   <img src="docs/images/android.svg" alt="Android 8.0+">
   <a href="./LICENSE"><img src="docs/images/license.svg" alt="MITNC-1.0"></a>
 </p>
@@ -51,6 +51,7 @@ Memeo のホーム画面で「オン」をタップしてフローティング�
 
 **操作のヒント**
 
+- **一括編集**　ホームで画像を長押しして複数選択すると、タグや説明をまとめて編集できます。画像ごとにプレビューでき、保存直後の変更は元に戻せます。
 - **プレビュー**　画像を長押しすると拡大表示されます。そのまま別の画像に指を滑らせて切り替え、指を離すと閉じます。
 - **送信のキャンセル**　画面下部までドラッグし、キャンセルバーが赤くなってから指を離します。
 - **よく使うミーム**　キーワードを入力しなくても、アイコンをタップするとよく使う画像が最大 9 枚表示されます。

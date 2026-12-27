@@ -36,6 +36,8 @@ Android 版使用 Java 17、Android SDK 35 和 Gradle 9.3.0，最低支持 API 2
 - SettingsActivity 和首次弹窗共用 InfoActivity 中的完整声明。「关于」页使用安装包版本号。项目许可、第三方组件清单和许可原文放在 `app/src/main/res/raw/`，更新依赖或许可时应同步核对。
 - MainActivity.startContent 和 BootReceiver 共用 BubbleService.startIfAllowed。仅在用户已同意声明且有悬浮窗权限时启动，已运行则跳过。开机入口只接收 BOOT_COMPLETED，不读取上次关闭状态，不启动页面或请求权限。系统拦截时等到下次进入主页再尝试。
 - MainActivity 与 SaveActivity 负责悬浮球开关、接收外部图片、原图预览、标签和描述编辑。
+- PhotoPicker 优先在可处理图片选择的相册应用里打开选图界面。无法启动时尝试 Android 照片选择器、通用选图和文档选择器。主动取消不触发回退。所有返回结果沿用 Incoming 与 ImportItem 的图片校验，无法核实的文件仅可复制。
+- MainActivity 保留跨搜索的多选状态。「全选」仅操作当前结果。BatchEditor 展示标签分布与逐张预览，BatchEdit 为预览和保存生成同一份变更。Catalog.editBatch 在事务内比对图片身份及原标签、描述，任何一条不匹配都回滚整批。多选期间可撤销最近一次批量编辑，不涉及删除和文件移动。
 - PhotoImport 根据选图入口、来源应用和系统媒体库记录判断是否允许移动。ImportChoice 在导入弹窗中提供复制和移动两项。SettingsActivity 用下拉菜单更改默认方式，也可恢复为每次询问。移动前再次核对原图的编号、目录、名称和内容，获得系统授权后重新核对。
 - Catalog 维护 SQLite 与系统相册中已登记的图片标识，过滤已删除或移入回收站的图片。保存和编辑时标签与描述至少一项有效。按相册文件标识判断是否已经收录。摘要仅用于移动和删除时校验同一文件等操作，不用于合并不同文件。
 - 从系统选图或分享接收多张图片时，ImportItem 解析文件身份，ImportGrid 显示缩略图和完整选择列表。BatchWriter 只处理选中的新文件，逐个读写，共用标签和描述。授权后从暂停处继续，已收录的文件不参与移动和写入。单选已收录的文件直接编辑。

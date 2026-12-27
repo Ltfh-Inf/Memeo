@@ -1,0 +1,6 @@
+{
+  "zh-CN": "• 长按表情后，可批量编辑标签和描述，逐张预览修改并撤销上次编辑。\n• 主页「＋」优先打开手机相册，无法打开时自动切换到其他选图方式。",
+  "zh-TW": "• 長按表情可批次編輯標籤和描述，逐張預覽修改並復原上次編輯。\n• 首頁「＋」優先開啟手機相簿，無法開啟時自動切換其他選圖方式。",
+  "en": "• Hold a meme to edit tags and descriptions in bulk. Preview each change and undo the last batch edit.\n• The + button opens your gallery first, with other pickers available as a fallback.",
+  "ja": "• 長押しでタグと説明を一括編集できます。画像ごとに変更を確認し、直前の編集を元に戻せます。\n• ホームの「＋」で端末のギャラリーを優先し、開けない場合は別の画像選択画面に切り替えます。"
+}

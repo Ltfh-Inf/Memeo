@@ -270,6 +270,17 @@ final class SearchPanel extends LinearLayout {
         });
   }
 
+  void applyEdits(BatchEdit.Plan plan, boolean reverse) {
+    ++version;
+    List<Sticker> updated = new ArrayList<>(all.size());
+    for (Sticker item : all) {
+      BatchEdit.Change change = plan.changes.get(item.uri);
+      updated.add(change == null ? item : reverse ? change.before : change.after);
+    }
+    all = updated;
+    filter(false);
+  }
+
   private void buildTags(List<String> words) {
     chips.removeAllViews();
     strip.setVisibility(words.isEmpty() ? GONE : VISIBLE);
@@ -335,6 +346,7 @@ final class SearchPanel extends LinearLayout {
                 ? ui.c.getString(R.string.empty_library, ui.c.getString(R.string.save_to_app))
                 : ui.c.getString(R.string.no_matches));
     grid.setItems(results, top);
+    if (getContext() instanceof MainActivity home) home.updateSelectAll();
     if (compact) requestLayout();
   }
 }
