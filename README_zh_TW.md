@@ -131,16 +131,26 @@
 
 ## ❤️ 支持與贊助
 
-如果 Memeo 讓你少翻了幾次相簿，多接住了幾個梗，歡迎給專案一顆 [Star ⭐](https://github.com/Ltfh-Inf/Memeo)！遇到問題或有新點子，也歡迎到 [Issues](https://github.com/Ltfh-Inf/Memeo/issues) 告訴我。
+如果 Memeo 讓你少翻了幾次相簿，多接住了幾個梗，歡迎給專案點個 Star ⭐！
 
-<details>
-<summary>請開發者喝杯咖啡 ☕</summary>
+如果你願意支持 Memeo 的持續開發，也可以請我喝杯咖啡 ☕。
 
-你的支持與贊助將幫助 Memeo 持續開發新功能、修正問題、完善多語言支援，也可用於支付 Google Play 和 Apple 開發者帳號費用，推動 iOS、macOS 和 Windows 版本的開發。
+使用時遇到問題，或是有新功能的點子，也歡迎在 [Issues](https://github.com/Ltfh-Inf/Memeo/issues) 裡告訴我。
 
-微信贊賞碼和支付寶收款碼待補。所有贊助均出於自願，不影響軟體的正常使用。
+**你的每一份支持與贊助，都能讓 Memeo 持續成長！**
 
-</details>
+- 🏪 支付 Google Play 和 Apple 開發者帳號費用，推動 Memeo 在應用程式商店上架。
+- 💻 推進 iOS、macOS、Windows 等平台的開發。
+- 🛠️ 開發新功能、修正問題，持續改善使用體驗。
+- 🌍 完善多語言支援，讓世界各地的使用者都能輕鬆使用 Memeo。
+
+| 微信贊助 | 支付寶 |
+| :---: | :---: |
+| <img src="docs/images/memeo.png" alt="" width="108"><br>贊助碼待新增 | <img src="docs/images/memeo.png" alt="" width="108"><br>收款碼待新增 |
+
+感謝每一份支持，無論是一顆 ⭐ Star、一次意見回饋，還是一杯咖啡 ☕。
+
+*贊助完全出於自願，不影響 Memeo 的正常使用。*
 
 ## 內容與使用
 

@@ -131,16 +131,26 @@ The debug APK is written to `app/build/outputs/apk/debug/`. For tests and signin
 
 ## ❤️ Support Memeo
 
-If Memeo has helped you spend less time scrolling and get a few more jokes in before the moment passes, give the project a [star ⭐](https://github.com/Ltfh-Inf/Memeo)! Found a bug or have a feature idea? Let me know in [Issues](https://github.com/Ltfh-Inf/Memeo/issues).
+If Memeo has helped you spend less time scrolling through your gallery and get a few more jokes in before the moment passes, give the project a star ⭐!
 
-<details>
-<summary>Buy the developer a coffee ☕</summary>
+You can also buy me a coffee ☕ to support ongoing development.
 
-Your support helps me build new features, fix bugs and improve translations. It can also cover Google Play and Apple developer account fees and help bring Memeo to iOS, macOS and Windows.
+Found a bug or have an idea for a new feature? Let me know in [Issues](https://github.com/Ltfh-Inf/Memeo/issues).
 
-WeChat Pay and Alipay QR codes are coming later. Contributions are optional and have no effect on how you use Memeo.
+**Every contribution helps Memeo grow.** Here’s what your support can help me do.
 
-</details>
+- 🏪 Cover Google Play and Apple developer account fees and work toward publishing Memeo in both stores.
+- 💻 Bring Memeo to iOS, macOS and Windows.
+- 🛠️ Build new features, fix bugs and make Memeo easier to use.
+- 🌍 Add more languages and improve translations for users around the world.
+
+| WeChat Pay | Alipay |
+| :---: | :---: |
+| <img src="docs/images/memeo.png" alt="" width="108"><br>QR code pending | <img src="docs/images/memeo.png" alt="" width="108"><br>QR code pending |
+
+Thank you for every star ⭐, every suggestion and every cup of coffee ☕.
+
+*Donations are entirely optional and have no effect on how you use Memeo.*
 
 ## Use and sharing
 

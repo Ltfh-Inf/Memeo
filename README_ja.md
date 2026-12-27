@@ -32,7 +32,7 @@
 </p>
 
 <p align="center">
-  <a href="#主な機能">主な機能</a> · <a href="#使い方">使い方</a> · <a href="#一括編集">一括編集</a> · <a href="#対応状況">対応状況</a> · <a href="#インストールと更新">インストールと更新</a> · <a href="#ビルド">ビルド</a> · <a href="#support">開発を応援する</a>
+  <a href="#主な機能">主な機能</a> · <a href="#使い方">使い方</a> · <a href="#一括編集">一括編集</a> · <a href="#対応状況">対応状況</a> · <a href="#インストールと更新">インストールと更新</a> · <a href="#ビルド">ビルド</a> · <a href="#support">Memeo を応援する</a>
 </p>
 
 ## 主な機能
@@ -129,18 +129,28 @@ JDK 17 と Android SDK 35 を用意し、プロジェクトのルートで次の
 
 <a name="support"></a>
 
-## ❤️ 開発を応援する
+## ❤️ Memeo を応援する
 
-Memeo のおかげで画像を探す時間が減り、会話のタイミングに間に合うようになったら、ぜひプロジェクトに [Star ⭐](https://github.com/Ltfh-Inf/Memeo) をお願いします。不具合の報告や機能の提案も [Issues](https://github.com/Ltfh-Inf/Memeo/issues) でお待ちしています。
+アルバムを探し回る時間が減って、会話の流れにぴったりのミームを送れるようになったら、ぜひこのプロジェクトに Star ⭐ をお願いします！
 
-<details>
-<summary>開発者にコーヒーをおごる ☕</summary>
+開発を応援したい方は、コーヒーを一杯ごちそうしていただけるとうれしいです ☕。
 
-ご支援は、新機能の開発、不具合の修正、翻訳の改善に役立ちます。Google Play と Apple の開発者アカウント費用や、iOS、macOS、Windows 版の開発にも活用します。
+不具合の報告や新機能のアイデアは [Issues](https://github.com/Ltfh-Inf/Memeo/issues) でお知らせください。
 
-WeChat Pay と Alipay の QR コードは準備中です。寄付は任意で、アプリの利用に影響はありません。
+**皆さんの応援が、これからの Memeo の開発を支えます。**
 
-</details>
+- 🏪 Google Play と Apple の開発者アカウント費用をまかない、各ストアでの公開を目指します。
+- 💻 iOS、macOS、Windows などへの対応を進めます。
+- 🛠️ 新機能の追加や不具合の修正を通じて、使いやすさを高めます。
+- 🌍 対応言語を増やし、世界中の方が使いやすいように翻訳を改善します。
+
+| WeChat Pay | Alipay |
+| :---: | :---: |
+| <img src="docs/images/memeo.png" alt="" width="108"><br>QR コード準備中 | <img src="docs/images/memeo.png" alt="" width="108"><br>QR コード準備中 |
+
+Star ⭐ も、ご意見も、コーヒーの一杯 ☕ も、すべての応援に感謝します。
+
+*寄付は任意です。寄付の有無にかかわらず、同じように Memeo をお使いいただけます。*
 
 ## コンテンツの利用と共有
 
