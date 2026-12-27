@@ -1,0 +1,61 @@
+<p align="center"><img src="docs/images/memeo.png" alt="Memeo" width="88" height="88"></p>
+
+<h1 align="center">Memeo</h1>
+
+<p align="center">在聊天窗口里搜表情，找到就拖进当前会话。</p>
+
+<p align="center"><a href="./README.md">English</a>　·　<strong>简体中文</strong>　·　<a href="./README_zh_TW.md">繁體中文</a>　·　<a href="./README_ja.md">日本語</a></p>
+
+<p align="center">
+  <img src="docs/images/version.svg" alt="v0.2.39">
+  <img src="docs/images/android.svg" alt="Android 8.0+">
+  <a href="./LICENSE"><img src="docs/images/license.svg" alt="MITNC-1.0"></a>
+</p>
+
+<p align="center"><a href="#功能">功能</a> · <a href="#快速上手">快速上手</a> · <a href="#聊天兼容性">聊天兼容性</a> · <a href="#源码构建">源码构建</a></p>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/hero-zh-CN-night.png">
+    <img src="docs/images/hero-zh-CN-light.png" width="96%" alt="给黑猫加标签，在示例群聊中打开悬浮球，再搜「猫猫 吃瓜」">
+  </picture>
+</p>
+
+## 功能
+
+- **想得起几个词就能找。** 给图片加标签 `猫猫`，描述写「一只安静吃瓜的小黑猫」。搜 `猫猫 吃瓜`，两个词可以分别匹配标签和描述。
+- **留在当前聊天。** 点开悬浮球就能看到最常用的 9 张表情和常用标签。留空翻页可以浏览整个表情库。
+- **本地管理。** Memeo 不申请联网权限，不读取聊天内容，也不需要无障碍服务。标签、描述和使用记录保存在本机。
+
+## 快速上手
+
+首次打开 Memeo 或从其他应用分享图片时，点「同意」继续，点「退出」不会导入图片。同意前悬浮球不会自动开启。
+
+1. **收图**　点主页「＋」选图，或从其他应用分享至「保存到 Memeo」。标签和描述至少填一项。
+2. **找图**　允许 Memeo 显示在其他应用上层，回到聊天里点悬浮球。按住不动可放大预览，滑到其他图可切换，松手关闭。
+3. **发图**　按下表情直接轻滑，等面板让开，在聊天记录区松手。单击不会发送。想取消就拖到底部，看到红色「松手取消发送」后再放手。
+
+从相册导入时，默认询问并预选「复制」。**选「移动」会把原图移入 `Pictures/memeo/`，以后删除这张表情也会删除原图。** 可在设置中更改导入方式和界面语言。详见[使用说明](./使用说明.md)。
+
+## 聊天兼容性
+
+| 应用 | 拖放时请注意 |
+| --- | --- |
+| QQ | 在顶部联系人栏和底部输入框之间松手。QQ 可能将图片作为表情包发送。 |
+| 微信 | 静图可以拖放。**GIF 可能变成静图或无法发出。** 想保留动画，可在当前会话点「＋」→「相册」，从 `memeo` 选择原图。 |
+
+是否接收拖放、是否需要确认由聊天应用决定。图中使用虚构群聊和示例表情。
+
+## 内容与使用
+
+Memeo 不提供表情资源。你决定导入哪些图片、分享给谁，并依法对自己的行为负责。请尊重他人的著作权、肖像权和隐私权，遵守接收平台的规则。
+
+在「设置 → 免责声明」可随时查看完整声明。「设置 → 关于」提供版本信息、使用说明、项目许可和第三方声明，均可离线查看。
+
+## 源码构建
+
+需要 JDK 17 和 Android SDK 35。在项目根目录运行 `./gradlew :app:assembleDebug`，调试安装包会生成在 `app/build/outputs/apk/debug/`。测试和签名步骤见[开发说明](./docs/development.md)。
+
+## 许可
+
+原创代码和自有资源采用 [MIT + NO CLAUDE 1.0](./LICENSE)。这是源码可用许可证，对 Anthropic 等排除方有限制。第三方组件沿用各自的许可证。

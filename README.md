@@ -1,94 +1,61 @@
-# Memeo
+<p align="center"><img src="docs/images/memeo.png" alt="Memeo" width="88" height="88"></p>
 
-Memeo 是一款本地表情包管理和搜索工具。给表情加上标签或描述，聊天时记得几个关键词就能找到它。
+<h1 align="center">Memeo</h1>
 
-## 平台支持
+<p align="center">Find a meme and drag it into the chat you’re already in.</p>
 
-目前仅支持 **Android 8.0 及以上版本**。点开悬浮球即可搜索表情，长按可预览，直接轻滑可将表情拖到支持拖放的聊天窗口发送。应用不请求联网权限。
+<p align="center"><strong>English</strong>　·　<a href="./README_zh_CN.md">简体中文</a>　·　<a href="./README_zh_TW.md">繁體中文</a>　·　<a href="./README_ja.md">日本語</a></p>
 
-未来可能推出 **macOS、Windows 和 iOS** 版本，暂无具体时间表。
+<p align="center">
+  <img src="docs/images/version.svg" alt="v0.2.39">
+  <img src="docs/images/android.svg" alt="Android 8.0+">
+  <a href="./LICENSE"><img src="docs/images/license.svg" alt="MITNC-1.0"></a>
+</p>
 
-## 界面语言
+<p align="center"><a href="#features">Features</a> · <a href="#quick-start">Quick start</a> · <a href="#chat-compatibility">Chat compatibility</a> · <a href="#build-from-source">Build from source</a></p>
 
-默认跟随系统。可在「设置 → 语言」选择简体中文、繁體中文、English 或日本語，或恢复跟随系统。系统首选语言都不受支持时使用英语。四套语言资源随包提供，切换语言不会翻译用户输入的标签或描述。
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/hero-en-night.png">
+    <img src="docs/images/hero-en-light.png" width="96%" alt="Tag a cat meme, open the floating search bubble in a sample chat and search for “cat melon”">
+  </picture>
+</p>
 
-Android 13 起使用[系统应用语言设置](https://developer.android.com/guide/topics/resources/app-languages)。Android 8 至 12 在本机保存应用语言，升级系统后迁移已有选择。语言切换会更新悬浮球和通知。
+## Features
 
-## 应用信息
+- **Search with what you remember.** Tag an image `cat` and describe it as “A black cat eating watermelon”. Search for `cat melon`. One word can match a tag and another can match the description.
+- **Stay in the conversation.** Open the floating bubble to see your nine most used memes and frequently used tags. Leave the search field blank to page through your library.
+- **Keep your library local.** Memeo requests no internet permission, reads no chat messages and needs no accessibility service. Tags, descriptions and usage history stay on your device.
 
-第一次打开 Memeo 或从其他应用分享图片时，可以先阅读完整声明。点击「同意」后继续原来的操作，同一安装只需确认一次。点「退出」或按返回键会结束本次操作，不导入图片。首次同意前，悬浮球不会自动启动。
+## Quick start
 
-Memeo 不提供表情资源。使用和分享图片时，请遵守法律法规及接收平台的规则，尊重他人的著作权、肖像权和隐私权。用户依法对自己的行为负责，开发者仍承担法律规定的责任。
+On first launch or your first import from another app, tap **Agree** to continue. **Exit** leaves the image untouched. The floating bubble stays off until you agree.
 
-在「设置 → 免责声明」可随时查看完整声明，了解移动和删除原图的影响、本机数据的保存方式，以及微信拖放 GIF 的限制。「设置 → 关于」提供版本号、开发者、使用说明、项目许可和第三方声明。两个页面均可离线查看，许可原文保留英文。
+1. **Add a meme.** Tap + on the home screen or choose “Save to Memeo” from another app’s share menu. Add at least one tag or a description.
+2. **Find it in a chat.** Allow Memeo to display over other apps, then tap the floating bubble in your chat. Press and hold to preview, slide to another image to compare, and release to close the preview.
+3. **Send it.** Start dragging immediately. When the panel moves aside, release over the message history. Tapping alone won’t send anything. To cancel, drag to the bottom and release when the bar turns red.
 
-## 表情保存位置
+For local gallery imports, Memeo asks each time and preselects Copy. **Move puts the original in `Pictures/memeo/`. Deleting that meme later also deletes the original.** Change the import default or the app language in Settings.
 
-Memeo 只管理 `Pictures/memeo/` 中已收录的图片。点主页底部「＋」可直接选择一张图片，也可以从其他应用分享图片到 Memeo。移出该目录的图片不再参与搜索、常用排序和去重。
+## Chat compatibility
 
-### 从哪里导入
-
-| 来源 | 保存方式 |
+| App | What to expect |
 | --- | --- |
-| 主页「＋」选图、三星相册等可识别的相册分享 | 能确认是主存储上的本地原图时，可选复制或移动。点「保存」后按所选方式存入 `Pictures/memeo/` |
-| QQ、微信等聊天应用，或来源、位置无法确认 | 点「保存」后复制，保留原图 |
-| 已在目标目录且能核实位置 | 登记现有图片，不再复制 |
-| 已收录过字节完全相同的图片 | 只更新标签和描述，不移动这次选中的图片 |
+| QQ | Drop between the contact header and the message box. QQ may send the image as a sticker. |
+| WeChat | Still images work. **GIFs may appear as still images or fail to send.** To keep the animation, open + → Album in the current chat and select the original from `memeo`. |
 
-在**设置 → 相册导入方式**右侧点当前选项，下拉菜单提供「每次询问」「复制」「移动」三种选择。默认每次询问，弹窗预选「复制」。勾选「记住本次选择」并点「确定」，后续导入就直接使用该方式。按返回键或点「取消」不会改变设置。旧版的「以后不再提示」不会启用默认移动。
+The receiving app decides whether to accept the drop or ask for confirmation. The preview uses a fictional group chat and sample memes.
 
-点「确定」只进入填写页面，点「保存」才处理文件。复制会保留原图。移动后原位置不留副本，在 Memeo 中删除这张表情也会删除原图。默认方式仅对之后导入的可移动图片生效。Android 10 起支持移动，Android 8 和 9 仍使用复制。
+## Use and sharing
 
-仅当选中的原图无法通过相册记录持续访问时，Memeo 才会申请照片读取权限。在支持部分照片授权的系统上，可只选正在导入的图片。系统还可能要求确认修改或删除选中的图片。取消系统授权后不会自动复制或移除原图。
+You choose which images to add and who receives them. Memeo does not supply memes. Respect copyright, privacy and the rules of the app you share to. You are responsible for your actions under applicable law.
 
-## 删除表情
+Open **Settings → Disclaimer** to review the full notice at any time. **Settings → About** includes help, version details, the project license and third-party notices. Both pages work offline.
 
-在 Memeo 主页长按一张表情进入多选，点其他图片勾选或取消。滚动、切换标签或搜索词都会保留已选项。点右上角「删除」核对数量和预览，再点「确认删除」。也可以在编辑页单独删除一张。
+## Build from source
 
-Memeo 只会永久删除自己在该目录中登记并核对过的图片，同时清除对应的标签、描述和使用记录。移动导入的原图也会删除，复制导入时其他文件夹里的原图会保留。悬浮窗里长按仍然是预览。
+With JDK 17 and Android SDK 35 installed, run `./gradlew :app:assembleDebug` from the repository root. The debug APK appears in `app/build/outputs/apk/debug/`. See the [developer notes in Simplified Chinese](./docs/development.md) for tests and signing.
 
-## 已知问题
+## License
 
-**微信暂时无法通过悬浮球可靠地发送 GIF 动图。** 从 Memeo 拖到微信聊天窗口后，GIF 可能发不出去，也可能只发出一张静图。静态图片可以正常拖放发送。
-
-如需保留动画，请在当前微信聊天窗口点「＋」→「相册」，从「memeo」相册选择 GIF 原图。
-
-## 许可证
-
-Memeo 的原创代码和自有资源采用 [MIT + NO CLAUDE 1.0](LICENSE)（`LicenseRef-MITNC-1.0`）。这是一份源码可用许可证，不符合 [OSI 开源定义第 5 条](https://opensource.org/osd)。
-
-- 第 2 条排除 Anthropic 及条款定义的关联方、代表其行事的人员和为其利益运行的相关系统。未经另行授权，排除方不能依据本许可证使用项目内容，包括抓取、训练和评估。
-- 其他用户可以按条款使用、修改、商用和分发，也可以为与 Anthropic 无关的自身目的使用 Claude Code 等工具。此类使用不授予 Anthropic 保留或复用项目内容的权利。
-- 分发时须按条款保留版权和许可声明，并继续遵守第 2 条的限制。第三方组件沿用各自的许可证。
-
-完整条款以 [LICENSE](LICENSE) 为准。许可模板来自 [The Shop 的 MITNC-1.0 存档](https://github.com/the-shop/mitnc/blob/main/versions/MITNC-1.0/LICENSE)。
-
-## 构建和测试
-
-Android 版使用 Java 17、Android SDK 35 和 Gradle 9.3.0，最低支持 API 26。
-
-在 Android Studio 打开项目，选择 JDK 17，设置好本机 SDK 路径。可用以下命令构建。
-
-```
-./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
-```
-
-单元测试用 Robolectric 和测试专用的相册提供程序模拟 API 32、33 和 35。API 32 额外验证旧系统的应用语言切换与悬浮窗刷新。个人图片测试直接逐张读取「表情」目录中的 36 张原图，标签文件由 MEMEO_TEST_LABELS 指定，默认使用工作区相邻目录下的 meme-finder/.tools/pocket.json。缺少测试素材时跳过该项。可在测试时设置环境变量 POCKET_TEST_GIF，指定本地 GIF 绝对路径，替换拖放测试的内置样本。测试截图写到 app/build/screens，测试图片、标签文件和签名密钥不会编入 APK。
-
-发布版用 `./gradlew :app:assembleRelease`。当前工作区有独立的本机签名文件，存于 .signing 目录。请私下备份该目录，后续覆盖安装要使用同一签名，切勿上传或分享密钥。源码存档不含签名文件，单独解压后默认生成未签名的发布版。
-
-## 功能入口
-
-- MainActivity.onStart 和 BootReceiver 共用 BubbleService.startIfAllowed。仅在用户已同意声明且有悬浮窗权限时启动，已运行则跳过。开机入口只接收 BOOT_COMPLETED，不读取上次关闭状态，不启动页面或请求权限。系统拦截时等到下次进入主页再尝试。
-- MainActivity 与 SaveActivity 负责悬浮球开关、接收外部图片、原图预览、标签和描述编辑。
-- PhotoImport 根据选图入口、来源应用和系统媒体库记录判断是否允许移动。ImportChoice 在导入弹窗中提供复制和移动两项。SettingsActivity 用下拉菜单更改默认方式，也可恢复为每次询问。移动前再次核对原图的编号、目录、名称和内容，获得系统授权后重新核对。
-- Catalog 维护 SQLite 与系统相册中已登记的图片标识，过滤已删除或移入回收站的图片。保存和编辑时标签与描述至少一项有效。相同文件再次保存会替换这两项，保留原 URI 和使用记录。
-- SearchPanel 为主页和悬浮面板提供标签和描述搜索。多个关键词可以分布在两个字段中，所有关键词均需匹配，同一张图片仅返回一次。主页保留滚动浏览和点图编辑。悬浮面板初始居中，空搜索时按使用频率分页展示全部表情，首页显示最常用的 9 张。次数相同按最近使用时间排序，未使用的按保存时间倒序排列。StickerGrid 复用已排序的列表，每页最多 3 行 3 列。单页按实际行数收拢，隐藏并移除翻页栏占位。多页固定翻页按钮的位置。
-- 悬浮窗使用 SOFT_INPUT_ADJUST_NOTHING。在系统仍压缩悬浮窗时，按输入前的位置保留搜索框和标签，让键盘覆盖下方结果。键盘收起后按实际内容高度居中。图片尺寸由屏幕大小决定。
-- BubbleService 在面板外按下、系统请求关闭临时界面、锁屏、窗口被隐藏或持续失去焦点时收起面板。仅接收系统广播，使用非导出接收器。短暂失焦和拖放中的焦点转移不会触发收起。无需查询前台应用或启用无障碍服务。
-- StickerGrid 将悬浮窗内的长按手势锁定为预览。StickerPreview 在同一窗口内显示等比大图和动画。滑到另一张图切换预览，松手、手势取消、页面切换、失焦和窗口关闭均会清理预览。主页仍可滚动和点图编辑。
-- BubbleService 和 PictureDrag 只走一条发送路径。在系统长按超时前移动超过触摸阈值启动拖放。翻页和搜索时会核对当前图片与结果是否一致。悬浮窗先退出触摸区域，再以同一次真实触摸启动安卓系统拖放。图片只授予临时读取权限，失败不重发。
-- 拖放期间在屏幕底部临时添加独立的 CancelBar 窗口。手指移入时高亮，移出后可继续拖放。在取消区松手时校验当前图片 URI 并在本地接收，跳过外部接收统计并恢复原面板。仅依据本次拖放事件判断，既不读取聊天界面，也不按应用包名分支。
-- 静图和 GIF 均直接传递原相册 URI。读取相册清单时一并获取文件名，GIF 的拖放标签使用实际文件名，缺少后缀时回退为「表情.gif」。拖放只授予该 URI 的临时读取权限。模拟测试核对 GIF 的字节、格式和原始尺寸。微信拖放 GIF 的限制见[已知问题](#已知问题)。
-
-覆盖安装沿用原应用 ID 和签名。数据库版本 2 增加 uses 和 last_used 两列，版本 3 增加 description 列，旧数据的描述默认为空。仅在系统返回接收成功时记录一次使用，无法判定对方应用是否最终发出消息。构建时使用本机签名文件，安装包不包含用户图片和录屏。
+Memeo’s original code and assets use the [MIT + NO CLAUDE 1.0](./LICENSE) source-available license. It excludes Anthropic and other parties defined in the license. Third-party components retain their own licenses.
