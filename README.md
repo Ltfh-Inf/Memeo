@@ -12,13 +12,14 @@
   <a href="./LICENSE"><img src="docs/images/license.svg" alt="MITNC-1.0"></a>
 </p>
 
-<p align="center"><a href="#features">Features</a> · <a href="#quick-start">Quick start</a> · <a href="#chat-compatibility">Chat compatibility</a> · <a href="#build-from-source">Build from source</a></p>
+<p align="center"><a href="#features">Features</a> · <a href="#quick-start">Quick start</a> · <a href="#phone-compatibility">Phones</a> · <a href="#chat-compatibility">Chat compatibility</a> · <a href="#build-from-source">Build from source</a></p>
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/hero-en-night.png">
     <img src="docs/images/hero-en-light.png" width="96%" alt="Tag a cat meme, open the floating search bubble in a sample chat and search for “cat melon”">
   </picture>
+  <br><sub>The preview uses a fictional group chat and sample memes.</sub>
 </p>
 
 ## Features
@@ -35,16 +36,36 @@ On first launch or your first import from another app, tap **Agree** to continue
 2. **Find it in a chat.** Allow Memeo to display over other apps, then tap the floating bubble in your chat. Press and hold to preview, slide to another image to compare, and release to close the preview.
 3. **Send it.** Start dragging immediately. When the panel moves aside, release over the message history. Tapping alone won’t send anything. To cancel, drag to the bottom and release when the bar turns red.
 
-For local gallery imports, Memeo asks each time and preselects Copy. **Move puts the original in `Pictures/memeo/`. Deleting that meme later also deletes the original.** Change the import default or the app language in Settings.
+When a local gallery image can be moved, Memeo asks each time and preselects Copy. **Move puts the original in `Pictures/memeo/`. Deleting that meme later also deletes the original.** Change the import default or the app language in Settings.
+
+## Phone compatibility
+
+Memeo runs on **Android 8.0 and later**. There is no native app for iOS or HarmonyOS NEXT. You can organize and search your library without overlay permission. To use the bubble in another app, allow Memeo to display over other apps.
+
+| Android version | What changes |
+| --- | --- |
+| 8.0–9 | Gallery imports use Copy only. Saving images requires storage permission. |
+| 10 and later | Choose Copy or Move for eligible local gallery originals. Images shared from QQ and WeChat are still copied. |
+| 13 and later | Set Memeo’s [app language](https://developer.android.com/guide/topics/resources/app-languages) in Android Settings. Turning on the bubble manually may prompt you to allow notifications. |
+| 14 and later | If Android asks for photo access, you can [allow selected photos only](https://developer.android.com/about/versions/14/changes/partial-photo-video-access). Include the original you’re importing. |
+
+We verified **installation over the previous version, launch and the first-use disclaimer** for Memeo 0.2.39 on a Samsung Galaxy S24 Ultra (One UI 9.0, Android 17). We have no separate test results for Xiaomi HyperOS, ColorOS, OriginOS or MagicOS yet.
+
+**Bubble missing after a restart?** Unlock your phone and open Memeo once. If the bubble returns, check whether your phone limits automatic startup or background activity for Memeo.
 
 ## Chat compatibility
 
-| App | What to expect |
-| --- | --- |
-| QQ | Drop between the contact header and the message box. QQ may send the image as a sticker. |
-| WeChat | Still images work. **GIFs may appear as still images or fail to send.** To keep the animation, open + → Album in the current chat and select the original from `memeo`. |
+These results come from Android phone tests. Behavior can vary by OS and chat app version. The receiving app may ask for confirmation.
 
-The receiving app decides whether to accept the drop or ask for confirmation. The preview uses a fictional group chat and sample memes.
+| App | Still images | Animated GIFs |
+| --- | --- | --- |
+| QQ | Sent, sometimes as stickers | Sent and played in the conversation |
+| WeChat | Sent | **May arrive as a still image or fail to send** |
+
+- **QQ** — Drop in the message history between the contact header and the input field. Dropping elsewhere may just open a full-size preview.
+- **WeChat** — To keep the animation, open **+ → Album** in the current chat and choose the original GIF from `memeo`.
+
+Other chat apps must support Android’s cross-app image drag and drop. Check the conversation before retrying to avoid sending a duplicate.
 
 ## Use and sharing
 
