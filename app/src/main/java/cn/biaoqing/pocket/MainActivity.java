@@ -272,6 +272,7 @@ public final class MainActivity extends EntryActivity {
     Intent open =
         new Intent(Intent.ACTION_OPEN_DOCUMENT)
             .addCategory(Intent.CATEGORY_OPENABLE)
+            .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
             .setType("image/*");
     try {
       startActivityForResult(open, PHOTO);
@@ -284,14 +285,23 @@ public final class MainActivity extends EntryActivity {
   protected void onActivityResult(int code, int result, Intent intent) {
     super.onActivityResult(code, result, intent);
     if (code != PHOTO || result != RESULT_OK || intent == null) return;
-    Uri uri = intent.getData();
-    if (uri == null || !"content".equals(uri.getScheme())) return;
-    // SaveActivity identifies our picker flow by the system-provided calling package.
-    startActivityForResult(
-        new Intent(this, SaveActivity.class)
-            .setAction(Intent.ACTION_VIEW)
-            .setDataAndType(uri, "image/*")
-            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
-        IMPORT_PHOTO);
+    List<Uri> selected;
+    try {
+      selected = Incoming.sources(intent, true);
+    } catch (RuntimeException invalid) {
+      ui.toast(getString(R.string.no_image));
+      return;
+    }
+    if (selected.isEmpty()) return;
+    Intent editor =
+        new Intent(this, SaveActivity.class).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+    if (selected.size() == 1) {
+      editor.setAction(Intent.ACTION_VIEW).setDataAndType(selected.get(0), "image/*");
+    } else {
+      ClipData clip = ClipData.newRawUri(null, selected.get(0));
+      for (int i = 1; i < selected.size(); i++) clip.addItem(new ClipData.Item(selected.get(i)));
+      editor.setAction(Intent.ACTION_SEND_MULTIPLE).setType("image/*").setClipData(clip);
+    }
+    startActivityForResult(editor, IMPORT_PHOTO);
   }
 }

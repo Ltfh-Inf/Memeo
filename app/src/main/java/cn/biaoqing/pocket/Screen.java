@@ -43,7 +43,7 @@ abstract class Screen extends Activity {
   Runnable afterGrant;
   private AlertDialog deleteDialog;
   private static final int WRITE_ITEM = 95;
-  private Consumer<Boolean> writeResult;
+  Consumer<Boolean> writeResult;
 
   // A moved photo can still belong to its original app. Only ask to modify these
   // exact items; the caller rechecks each file before retrying the operation.

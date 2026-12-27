@@ -7,7 +7,7 @@
 <p align="center"><a href="./README.md">English</a>　·　<strong>简体中文</strong>　·　<a href="./README_zh_TW.md">繁體中文</a>　·　<a href="./README_ja.md">日本語</a></p>
 
 <p align="center">
-  <img src="docs/images/version.svg" alt="v0.2.41">
+  <img src="docs/images/version.svg" alt="v0.2.43">
   <img src="docs/images/android.svg" alt="Android 8.0+">
   <a href="./LICENSE"><img src="docs/images/license.svg" alt="MITNC-1.0"></a>
 </p>
@@ -38,6 +38,8 @@
 ### ① 收藏表情
 
 点 Memeo 主页底部的「＋」从相册选图，或在其他应用的分享菜单中选择「保存到 Memeo」。加个标签或写句描述，点「保存」。
+
+多选图片可以共用一组标签和描述。已收录的文件单选时直接编辑，批量添加时自动跳过。不同文件即使内容相同也能分别保存。
 
 ### ② 搜索表情
 

@@ -5,6 +5,7 @@ import android.graphics.BitmapFactory;
 import android.net.Uri;
 import java.io.*;
 import java.security.MessageDigest;
+import java.util.*;
 
 final class Incoming implements Closeable {
   final File file;
@@ -16,17 +17,37 @@ final class Incoming implements Closeable {
     this.mime = mime;
   }
 
-  static Uri source(Intent i) {
-    if (i == null) return null;
-    Uri uri = null;
-    if (Intent.ACTION_VIEW.equals(i.getAction())) uri = i.getData();
-    else if (Intent.ACTION_SEND.equals(i.getAction())) {
-      Object stream = i.getParcelableExtra(Intent.EXTRA_STREAM);
-      if (stream instanceof Uri) uri = (Uri) stream;
-      if (uri == null && i.getClipData() != null && i.getClipData().getItemCount() > 0)
-        uri = i.getClipData().getItemAt(0).getUri();
+  static Uri source(Intent intent) {
+    List<Uri> items = sources(intent, false);
+    return items.isEmpty() ? null : items.get(0);
+  }
+
+  // Android may send the same URI in both EXTRA_STREAM and ClipData. Preserve selection order.
+  static ArrayList<Uri> sources(Intent intent, boolean picker) {
+    LinkedHashSet<Uri> items = new LinkedHashSet<>();
+    if (intent != null) {
+      String action = intent.getAction();
+      if (picker || Intent.ACTION_VIEW.equals(action)) add(items, intent.getData());
+      boolean share =
+          Intent.ACTION_SEND.equals(action) || Intent.ACTION_SEND_MULTIPLE.equals(action);
+      if (!picker && share && intent.hasExtra(Intent.EXTRA_STREAM)) {
+        Object extra = intent.getExtras().get(Intent.EXTRA_STREAM);
+        if (extra instanceof List<?> many) {
+          for (Object item : many) add(items, item);
+        } else add(items, extra);
+      }
+      if (picker || share) {
+        ClipData clip = intent.getClipData();
+        if (clip != null)
+          for (int n = 0; n < clip.getItemCount(); n++) add(items, clip.getItemAt(n).getUri());
+      }
     }
-    return uri != null && "content".equals(uri.getScheme()) ? uri : null;
+    return new ArrayList<>(items);
+  }
+
+  private static void add(Set<Uri> items, Object value) {
+    if (value instanceof Uri uri && "content".equals(uri.getScheme()) && uri.getAuthority() != null)
+      items.add(uri);
   }
 
   static Incoming open(Context c, Uri uri) throws Exception {

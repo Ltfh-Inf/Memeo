@@ -47,4 +47,8 @@
     <item type="id" name="update_retry" />
     <item type="id" name="update_allow" />
     <item type="id" name="update_install" />
+    <item type="id" name="batch_preview" />
+    <item type="id" name="batch_count" />
+    <item type="id" name="batch_all" />
+    <item type="id" name="batch_done" />
 </resources>

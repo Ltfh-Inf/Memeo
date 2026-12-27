@@ -12,7 +12,7 @@ import android.widget.*;
 import cn.biaoqing.pocket.PhotoImport.Policy;
 import java.util.EnumMap;
 
-/** Explicit copy or move decision for one photo. */
+/** Explicit copy or move decision for one import. */
 final class ImportChoice extends LinearLayout {
   private final Ui ui;
   private final EnumMap<Policy, LinearLayout> rows = new EnumMap<>(Policy.class);

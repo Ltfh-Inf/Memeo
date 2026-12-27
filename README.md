@@ -7,7 +7,7 @@
 <p align="center"><strong>English</strong>　·　<a href="./README_zh_CN.md">简体中文</a>　·　<a href="./README_zh_TW.md">繁體中文</a>　·　<a href="./README_ja.md">日本語</a></p>
 
 <p align="center">
-  <img src="docs/images/version.svg" alt="v0.2.41">
+  <img src="docs/images/version.svg" alt="v0.2.43">
   <img src="docs/images/android.svg" alt="Android 8.0+">
   <a href="./LICENSE"><img src="docs/images/license.svg" alt="MITNC-1.0"></a>
 </p>
@@ -38,6 +38,8 @@
 ### ① Save a meme
 
 Tap **+** at the bottom of Memeo’s home screen to pick an image from your gallery, or choose **Save to Memeo** from another app’s share menu. Add a tag or a description and tap **Save**.
+
+Select multiple images to give them the same tags and description. A batch skips files already in Memeo. Selecting one saved file opens its editor. Separate files stay separate even when their contents match.
 
 ### ② Find a meme
 

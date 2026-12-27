@@ -34,6 +34,10 @@ public class PocketTest {
   AlbumDouble album;
   byte[] png;
 
+  private static File testPhotos() {
+    return new File(System.getenv().getOrDefault("MEMEO_TEST_PHOTOS", "../本地资料/测试素材/表情"));
+  }
+
   @Before
   public void setup() throws Exception {
     app = (Pocket) RuntimeEnvironment.getApplication();
@@ -122,7 +126,7 @@ public class PocketTest {
   public void lifecycle() throws Exception {
     try (Incoming image = image()) {
       assertTrue(db.save(image, "爱莉希雅 猫猫", ""));
-      assertFalse(db.save(image, "猫猫，开心", ""));
+      db.edit(db.list().get(0), "猫猫，开心", "");
     }
     assertEquals(1, album.rows.size());
     assertEquals("Pictures/memeo/", album.rows.get(1L).getAsString("relative_path"));
@@ -461,32 +465,35 @@ public class PocketTest {
   }
 
   @Test
-  public void identicalFileReplacesBothFieldsWithoutResettingUsage() throws Exception {
+  public void identicalFilesAreIndependentAndEditingDoesNotResetUsage() throws Exception {
     try (Incoming original = image();
-        Incoming duplicate = image()) {
-      assertTrue(db.save(original, "猫猫 开心", "这是一条旧描述"));
+        Incoming second = image()) {
+      assertTrue(db.save(original, "猫猫 开心", "旧描述"));
       Sticker first = db.list().get(0);
       db.recordUse(first);
-      assertFalse(db.save(duplicate, "", "　躲在被窝里，\n只露出眼睛！  "));
-      Sticker second = db.list().get(0);
-      assertEquals(first.uri, second.uri);
-      assertEquals("", second.tags);
-      assertEquals("躲在被窝里，\n只露出眼睛！", second.description);
-      assertTrue(Tags.filter(db.list(), "猫猫").isEmpty());
-      assertTrue(Tags.filter(db.list(), "旧描述").isEmpty());
-      assertEquals(1, Tags.filter(db.list(), "被窝 眼睛").size());
-      assertThrows(IOException.class, () -> db.save(duplicate, "， #", "  \n　"));
-      assertThrows(IOException.class, () -> db.edit(second, "", "　\t"));
-      assertEquals(second.description, db.list().get(0).description);
-      assertFalse(db.save(duplicate, "探头，探头", ""));
+      assertTrue(db.save(second, "", "　躲在被窝里，\n只露出眼睛！  "));
       db.close();
-      Sticker last = db.list().get(0);
-      assertEquals("探头", last.tags);
-      assertEquals("", last.description);
-      assertEquals(first.uri, last.uri);
-      assertEquals(1, last.uses);
-      assertEquals(1, album.rows.size());
+      List<Sticker> entries = db.list();
+      assertEquals(2, entries.size());
+      assertEquals(2, album.rows.size());
+      Sticker added = entries.get(0);
+      assertNotEquals(first.uri, added.uri);
+      assertNotEquals(first.displayName, added.displayName);
+      assertEquals("", added.tags);
+      assertEquals("躲在被窝里，\n只露出眼睛！", added.description);
+      assertEquals(0, added.uses);
+      assertEquals(1, Tags.filter(entries, "被窝 眼睛").size());
+      assertThrows(IOException.class, () -> db.save(second, "， #", "  \n　"));
+      assertThrows(IOException.class, () -> db.edit(added, "", "　\t"));
+      assertEquals(added.description, db.list().get(0).description);
+      Sticker previous = entries.get(1);
+      assertEquals(first.uri, previous.uri);
+      assertEquals(1, previous.uses);
+      assertEquals("猫猫 开心", previous.tags);
+      assertEquals("旧描述", previous.description);
+      assertEquals(Catalog.DeleteResult.DELETED, db.delete(added));
       assertArrayEquals(png, Files.readAllBytes(album.file(1).toPath()));
+      assertEquals(first.uri, db.list().get(0).uri);
     }
   }
 
@@ -956,7 +963,7 @@ public class PocketTest {
   }
 
   @Test
-  public void chatShareKeepsOriginalAndDuplicateNeverMoves() throws Exception {
+  public void contentMatchDoesNotSuppressGalleryChoiceOrTouchChatCopy() throws Exception {
     Uri original = localPhoto("Pictures/QQ/");
     try (var controller = openPhoto(original, "com.tencent.mobileqq")) {
       SaveActivity a = controller.get();
@@ -968,21 +975,20 @@ public class PocketTest {
     db.recordUse(copy);
     try (var controller = openPhoto(original, app.getPackageName())) {
       SaveActivity a = controller.get();
+      chooseMove(a);
       TextView save = fillPhoto(a);
-      ((EditText) a.findViewById(R.id.sticker_tags)).setText("更新");
+      ((EditText) a.findViewById(R.id.sticker_tags)).setText("新收录");
       save.performClick();
       waitFor(a::isFinishing);
     }
-    assertNull(ShadowAlertDialog.getLatestAlertDialog());
-    assertEquals(0, album.moves);
+    assertEquals(1, album.moves);
     assertEquals(2, album.rows.size());
-    assertEquals("Pictures/QQ/", album.rows.get(1L).getAsString("relative_path"));
-    Sticker updated = db.list().get(0);
-    assertEquals(copy.uri, updated.uri);
-    assertEquals(1, updated.uses);
-    assertEquals("更新", updated.tags);
-    assertEquals(Catalog.DeleteResult.DELETED, db.delete(updated));
-    assertArrayEquals(png, Files.readAllBytes(album.file(1).toPath()));
+    assertEquals(2, db.list().size());
+    assertEquals(original, db.list().get(0).uri);
+    assertEquals("新收录", db.list().get(0).tags);
+    assertEquals(copy.uri, db.byUsage().get(0).uri);
+    assertEquals(1, db.byUsage().get(0).uses);
+    assertEquals(copy.tags, db.byUsage().get(0).tags);
   }
 
   @Test
@@ -1241,8 +1247,8 @@ public class PocketTest {
   }
 
   @Test
-  public void saveScreenWarnsBeforeOverwritingAnIdenticalFile() throws Exception {
-    File sample = new File("../../表情/bili_poster-1797698371822.gif");
+  public void savingTheSameExternalFileAgainCreatesANewCopy() throws Exception {
+    File sample = new File(testPhotos(), "bili_poster-1797698371822.gif");
     ContentValues values = new ContentValues();
     String type = sample.isFile() ? "image/gif" : "image/png";
     values.put("mime_type", type);
@@ -1267,26 +1273,27 @@ public class PocketTest {
           Shadows.shadowOf(Looper.getMainLooper()).idleFor(100, TimeUnit.MILLISECONDS);
           screenshot(root, "save-description");
         } else {
-          assertNotNull(warning);
+          assertNull(warning);
           tags.setText("爱莉 喜欢");
           Shadows.shadowOf(Looper.getMainLooper()).idleFor(100, TimeUnit.MILLISECONDS);
-          screenshot(root, "replace");
+          screenshot(root, "separate-copy");
         }
         save.performClick();
         waitFor(a::isFinishing);
-        assertEquals(1, db.list().size());
+        assertEquals(attempt + 1, db.list().size());
       }
     }
-    assertEquals(2, album.rows.size());
+    assertEquals(3, album.rows.size());
+    assertEquals("粉头发的女孩举起双手，眼睛里冒出爱心", db.list().get(1).description);
     assertEquals("爱莉 喜欢", db.list().get(0).tags);
     assertEquals("", db.list().get(0).description);
   }
 
   @Test
-  public void savingSamePictureWithDescriptionOnlyReplacesItsTags() throws Exception {
+  public void editingWithDescriptionOnlyReplacesItsTags() throws Exception {
     try (Incoming item = image()) {
       assertTrue(db.save(item, "旧标签", "旧描述"));
-      assertFalse(db.save(item, "", "猫猫在被窝里偷看"));
+      db.edit(db.list().get(0), "", "猫猫在被窝里偷看");
     }
     assertEquals("", db.list().get(0).tags);
     assertEquals("猫猫在被窝里偷看", db.list().get(0).description);
@@ -1304,6 +1311,419 @@ public class PocketTest {
     assertThrows(
         IOException.class,
         () -> Incoming.read(app, new ByteArrayInputStream(new byte[] {0, 1, 2})));
+  }
+
+  private org.robolectric.android.controller.ActivityController<SaveActivity> openBatch(
+      List<Uri> uris, String caller) throws Exception {
+    // Initialize the native decoder on the test thread. Robolectric on macOS can
+    // abort in JNI if the first FileDescriptor decode runs on several workers.
+    if (Build.VERSION.SDK_INT >= 28) {
+      try {
+        ImageDecoder.decodeBitmap(ImageDecoder.createSource(app.getContentResolver(), uris.get(0)))
+            .recycle();
+      } catch (ImageDecoder.DecodeException unavailable) {
+        // The API 35 simulator can expose only the stream-based path used by Pictures.
+        try (InputStream in = app.getContentResolver().openInputStream(uris.get(0))) {
+          Bitmap bitmap = BitmapFactory.decodeStream(in);
+          assertNotNull(bitmap);
+          bitmap.recycle();
+        }
+      }
+    }
+    Intent i =
+        new Intent(Intent.ACTION_SEND_MULTIPLE)
+            .setType("image/*")
+            .putParcelableArrayListExtra(Intent.EXTRA_STREAM, new ArrayList<>(uris));
+    var controller = Robolectric.buildActivity(SaveActivity.class, i);
+    Shadows.shadowOf(controller.get()).setCallingPackage(caller);
+    return controller.setup().visible();
+  }
+
+  private Sticker registerExisting(String tags) throws Exception {
+    Uri uri = localPhoto(Catalog.DIRECTORY);
+    try (Incoming f = Incoming.open(app, uri)) {
+      assertTrue(db.save(f, tags, "保留描述", PhotoImport.inspect(app, uri, true)));
+    }
+    Sticker saved = db.list().stream().filter(s -> s.uri.equals(uri)).findFirst().get();
+    db.recordUse(saved);
+    return saved;
+  }
+
+  @Test
+  public void importExactRegisteredFileOpensPrefilledEditorAndPreservesHistory() throws Exception {
+    Sticker kept = registerExisting("原标签");
+    Uri alias =
+        ContentUris.withAppendedId(
+            android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, 1);
+    album.resolvedDocument = alias;
+    Uri doc = Uri.parse("content://com.android.providers.media.documents/document/image%3A1");
+    for (Uri uri : new Uri[] {kept.uri, alias, doc}) {
+      try (var c = openPhoto(uri, app.getPackageName())) {
+        SaveActivity a = c.get();
+        waitFor(() -> a.findViewById(R.id.import_save).isEnabled());
+        assertNotNull(find(a.findViewById(android.R.id.content), TextView.class, "编辑表情"));
+        assertTrue(a.findViewById(R.id.delete_sticker).isEnabled());
+        assertEquals("原标签", ((EditText) a.findViewById(R.id.sticker_tags)).getText().toString());
+        assertEquals(
+            "保留描述", ((EditText) a.findViewById(R.id.sticker_description)).getText().toString());
+        if (uri == doc) {
+          ((EditText) a.findViewById(R.id.sticker_tags)).setText("手动编辑");
+          a.findViewById(R.id.import_save).performClick();
+          waitFor(a::isFinishing);
+        }
+      }
+    }
+    assertEquals(1, album.rows.size());
+    assertEquals("手动编辑", db.list().get(0).tags);
+    assertEquals(1, db.list().get(0).uses);
+    try (Incoming image = Incoming.open(app, kept.uri)) {
+      assertFalse(db.save(image, "禁止覆盖", "", PhotoImport.inspect(app, kept.uri, true)));
+    }
+    assertEquals("手动编辑", db.list().get(0).tags);
+    assertEquals("保留描述", db.list().get(0).description);
+  }
+
+  @Test
+  public void importMediaDocumentAndImageAliasAreOneRegisteredFile() throws Exception {
+    Sticker old = registerExisting("已收录");
+    Uri doc = Uri.parse("content://com.android.providers.media.documents/document/image%3A1");
+    Uri external = Uri.parse("content://media/external/images/media/1");
+    album.resolvedDocument = null;
+    List<ImportItem> items =
+        ImportItem.resolve(app, Arrays.asList(doc, external, old.uri), true, db.list());
+    assertEquals(1, items.size());
+    assertEquals(old.uri, items.get(0).existing.uri);
+    Uri foreign = Uri.parse("content://unknown/document/image%3A1");
+    assertNull(ImportItem.resolve(app, Arrays.asList(foreign), true, db.list()).get(0).existing);
+  }
+
+  @Test
+  public void importPickerForwardsAllDistinctImageUrisWithReadAccess() throws Exception {
+    Uri one = localPhoto("DCIM/Camera/"), two = localPhoto("DCIM/Camera/");
+    ClipData clip = ClipData.newRawUri("images", one);
+    clip.addItem(new ClipData.Item(Uri.parse("file:///not-allowed")));
+    clip.addItem(new ClipData.Item(two));
+    clip.addItem(new ClipData.Item(one));
+    try (var home = Robolectric.buildActivity(MainActivity.class).setup().visible()) {
+      MainActivity a = home.get();
+      a.findViewById(R.id.add_sticker).performClick();
+      var picker = Shadows.shadowOf(a).getNextStartedActivityForResult();
+      Intent returned = new Intent().setData(one);
+      returned.setClipData(clip);
+      a.onActivityResult(picker.requestCode, Activity.RESULT_OK, returned);
+      Intent sent = Shadows.shadowOf(a).getNextStartedActivityForResult().intent;
+      assertEquals(Intent.ACTION_SEND_MULTIPLE, sent.getAction());
+      assertEquals(SaveActivity.class.getName(), sent.getComponent().getClassName());
+      assertEquals(2, sent.getClipData().getItemCount());
+      assertEquals(
+          Intent.FLAG_GRANT_READ_URI_PERMISSION,
+          sent.getFlags()
+              & (Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION));
+      assertEquals(Arrays.asList(one, two), Incoming.sources(sent, false));
+      sent.putParcelableArrayListExtra(
+          Intent.EXTRA_STREAM, new ArrayList<>(Arrays.asList(one, two)));
+      assertEquals(Arrays.asList(one, two), Incoming.sources(sent, false));
+    }
+  }
+
+  @Test
+  public void importMixedBatchAppliesSharedFieldsAndSkipsRegisteredFiles() throws Exception {
+    List<Uri> uris = new ArrayList<>();
+    for (int i = 0; i < 3; i++) uris.add(registerExisting("已有" + i).uri);
+    for (int i = 0; i < 17; i++) uris.add(localPhoto("DCIM/Camera/"));
+    uris.add(uris.get(0));
+    uris.add(uris.get(5));
+    try (var c = openBatch(uris, "com.sec.android.gallery3d")) {
+      SaveActivity a = c.get();
+      Dialog choice = importNotice(a);
+      choice.findViewById(R.id.import_confirm).performClick();
+      TextView save = fillPhoto(a);
+      assertTrue(
+          ((TextView) a.findViewById(R.id.batch_count))
+              .getText()
+              .toString()
+              .contains("20 张图片，其中 3 张已收录"));
+      assertNotNull(find(a.findViewById(R.id.batch_preview), TextView.class, "+15"));
+      ((EditText) a.findViewById(R.id.sticker_description)).setText("整批共用");
+      save.performClick();
+      save.performClick();
+      waitFor(a::isFinishing);
+      assertEquals("已新增 17 张，跳过 3 张", org.robolectric.shadows.ShadowToast.getTextOfLatestToast());
+      assertSame(choice, ShadowDialog.getLatestDialog());
+    }
+    assertEquals(37, album.rows.size());
+    assertEquals(0, album.moves);
+    assertEquals(20, db.list().size());
+    for (Sticker entry : db.list()) {
+      long id = ContentUris.parseId(entry.uri);
+      if (id <= 3) {
+        assertEquals("已有" + (id - 1), entry.tags);
+        assertEquals("保留描述", entry.description);
+        assertEquals(1, entry.uses);
+      } else {
+        assertEquals("猫猫 开心", entry.tags);
+        assertEquals("整批共用", entry.description);
+        assertEquals(0, entry.uses);
+      }
+    }
+  }
+
+  @Test
+  public void importBatchReviewKeepsExcludedFilesOutOfWritesAndSurvivesRotation() throws Exception {
+    List<Uri> uris = new ArrayList<>();
+    for (int i = 0; i < 8; i++) uris.add(localPhoto("DCIM/Camera/"));
+    try (var c = openBatch(uris, "com.tencent.mm")) {
+      SaveActivity a = c.get();
+      fillPhoto(a);
+      View more = find(a.findViewById(R.id.batch_preview), TextView.class, "+3");
+      assertNotNull(more);
+      ((View) more.getParent()).performClick();
+      Dialog review = ShadowDialog.getLatestDialog();
+      GridView grid = review.findViewById(R.id.batch_all);
+      waitFor(() -> grid.getChildCount() > 1);
+      grid.performItemClick(grid.getChildAt(0), 0, 0);
+      review.findViewById(R.id.batch_done).performClick();
+      assertTrue(
+          ((TextView) a.findViewById(R.id.batch_count)).getText().toString().contains("7 张"));
+      c.recreate();
+      SaveActivity again = c.get();
+      waitFor(() -> again.findViewById(R.id.import_save).isEnabled());
+      assertTrue(
+          ((TextView) again.findViewById(R.id.batch_count)).getText().toString().contains("7 张"));
+      assertEquals(
+          "猫猫 开心", ((EditText) again.findViewById(R.id.sticker_tags)).getText().toString());
+      again.findViewById(R.id.import_save).performClick();
+      waitFor(again::isFinishing);
+    }
+    assertEquals(7, db.list().size());
+    assertEquals(15, album.rows.size());
+    assertEquals(0, album.moves);
+  }
+
+  @Test
+  public void importBatchAllExistingNeedsNoWritesAndNoChoice() throws Exception {
+    Sticker a = registerExisting("保留一"), b = registerExisting("保留二");
+    try (var c = openBatch(Arrays.asList(a.uri, b.uri), "com.sec.android.gallery3d")) {
+      SaveActivity screen = c.get();
+      TextView status = screen.findViewById(R.id.import_action);
+      waitFor(() -> status.getText().toString().equals(screen.getString(R.string.batch_nothing)));
+      assertFalse(screen.findViewById(R.id.import_save).isEnabled());
+      assertEquals(2, album.rows.size());
+      assertEquals(2, db.list().size());
+      assertEquals(0, album.moves);
+    }
+  }
+
+  @Test
+  public void importGalleryBatchRequestsWriteOnceForEligibleFilesOnly() throws Exception {
+    Sticker s = registerExisting("保留");
+    Uri first = localPhoto("DCIM/A/"), second = localPhoto("DCIM/B/");
+    album.denyMove = album.enableWritePrompt = true;
+    try (var c = openBatch(Arrays.asList(first, s.uri, second), "com.sec.android.gallery3d")) {
+      SaveActivity a = c.get();
+      chooseMove(a);
+      fillPhoto(a).performClick();
+      waitFor(() -> Shadows.shadowOf(a).getLastIntentSenderRequest() != null);
+      assertEquals(2, album.requestedItems.getItemCount());
+      assertEquals(first, album.requestedItems.getItemAt(0).getUri());
+      assertEquals(second, album.requestedItems.getItemAt(1).getUri());
+      assertEquals(0, album.moves);
+      album.denyMove = false;
+      a.onActivityResult(
+          Shadows.shadowOf(a).getLastIntentSenderRequest().requestCode, Activity.RESULT_OK, null);
+      waitFor(a::isFinishing);
+    }
+    assertEquals(3, db.list().size());
+    assertEquals(3, album.rows.size());
+    assertEquals(2, album.moves);
+    assertEquals("保留", db.byUsage().get(0).tags);
+  }
+
+  @Test
+  public void importBatchDeniedMoveNeverCopiesOrChangesOriginals() throws Exception {
+    Uri first = localPhoto("DCIM/A/"), second = localPhoto("DCIM/B/");
+    PhotoImport.setGalleryDefault(app, Policy.MOVE);
+    album.denyMove = album.enableWritePrompt = true;
+    try (var c = openBatch(Arrays.asList(first, second), app.getPackageName())) {
+      SaveActivity a = c.get();
+      fillPhoto(a).performClick();
+      waitFor(() -> Shadows.shadowOf(a).getLastIntentSenderRequest() != null);
+      a.onActivityResult(
+          Shadows.shadowOf(a).getLastIntentSenderRequest().requestCode,
+          Activity.RESULT_CANCELED,
+          null);
+      waitFor(a::isFinishing);
+    }
+    assertEquals(0, album.moves);
+    assertEquals(2, album.rows.size());
+    assertTrue(db.list().isEmpty());
+    assertEquals("DCIM/A/", album.rows.get(1L).getAsString("relative_path"));
+  }
+
+  @Test
+  public void importBatchBadInputDoesNotAbortOtherFiles() throws Exception {
+    Uri first = localPhoto("Pictures/A/"),
+        bad = localPhoto("Pictures/A/"),
+        last = localPhoto("Pictures/A/");
+    Files.write(album.file(2).toPath(), new byte[] {1, 2, 3});
+    try (var c = openBatch(Arrays.asList(first, bad, last), "com.tencent.mobileqq")) {
+      SaveActivity a = c.get();
+      TextView save = fillPhoto(a);
+      ((EditText) a.findViewById(R.id.sticker_tags)).setText("");
+      ((EditText) a.findViewById(R.id.sticker_description)).setText("一起导入");
+      save.performClick();
+      waitFor(a::isFinishing);
+      assertEquals(
+          "已新增 2 张，跳过 0 张，失败 1 张", org.robolectric.shadows.ShadowToast.getTextOfLatestToast());
+    }
+    assertEquals(2, db.list().size());
+    assertTrue(db.list().stream().allMatch(s -> "一起导入".equals(s.description) && s.tags.isEmpty()));
+  }
+
+  @Test
+  public void importBatchActualStickersPreviewAndSelection() throws Exception {
+    File dir = testPhotos();
+    File labels =
+        new File(System.getenv().getOrDefault("MEMEO_TEST_LABELS", "../本地资料/测试素材/pocket.json"));
+    Assume.assumeTrue(dir.isDirectory() && labels.isFile());
+    var samples =
+        new org.json.JSONObject(
+                new String(
+                    Files.readAllBytes(labels.toPath()), java.nio.charset.StandardCharsets.UTF_8))
+            .getJSONArray("items");
+    List<Uri> uris = new ArrayList<>();
+    for (int n :
+        new int[] {36, 9, 23, 11, 24, 26, 7, 30, 10, 22, 18, 12, 3, 17, 31, 6, 16, 35, 21, 2}) {
+      boolean existing = n == 36 || n == 23 || n == 22;
+      File photo = new File(dir, samples.getJSONObject(n - 1).getString("file"));
+      Uri uri = localPhoto(existing ? Catalog.DIRECTORY : "Pictures/Collection/");
+      long id = ContentUris.parseId(uri);
+      Files.write(album.file(id).toPath(), Files.readAllBytes(photo.toPath()));
+      album
+          .rows
+          .get(id)
+          .put(
+              "mime_type",
+              photo.getName().toLowerCase(Locale.ROOT).endsWith(".gif")
+                  ? "image/gif"
+                  : "image/png");
+      if (existing)
+        try (Incoming f = Incoming.open(app, uri)) {
+          db.save(f, "原有", "原内容", PhotoImport.inspect(app, uri, true));
+        }
+      uris.add(uri);
+    }
+    PhotoImport.setGalleryDefault(app, Policy.COPY);
+    try (var c = openBatch(uris, app.getPackageName())) {
+      SaveActivity a = c.get();
+      fillPhoto(a);
+      EditText tags = a.findViewById(R.id.sticker_tags);
+      tags.setText("可爱 日常");
+      ((EditText) a.findViewById(R.id.sticker_description)).setText("聊天时用的可爱反应");
+      View root = a.findViewById(android.R.id.content);
+      LinearLayout preview = a.findViewById(R.id.batch_preview);
+      waitFor(
+          () -> {
+            for (int i : new int[] {0, 2}) {
+              LinearLayout row = (LinearLayout) preview.getChildAt(i);
+              for (int n : new int[] {0, 2, 4}) {
+                ImageView pic = find(row.getChildAt(n), ImageView.class, null);
+                if (pic == null || pic.getDrawable() == null || pic.getWidth() < 1) return false;
+              }
+            }
+            return true;
+          });
+      screenshot(root, "batch-add");
+      a.findViewById(R.id.batch_count).performClick();
+      Dialog review = ShadowDialog.getLatestDialog();
+      GridView all = review.findViewById(R.id.batch_all);
+      waitFor(
+          () ->
+              all.getChildCount() > 5
+                  && find(all.getChildAt(5), ImageView.class, null).getDrawable() != null);
+      assertEquals(20, all.getCount());
+      Shadows.shadowOf(Looper.getMainLooper()).idleFor(240, TimeUnit.MILLISECONDS);
+      screenshot(review.getWindow().getDecorView(), "batch-all");
+      review.dismiss();
+      assertEquals(3, db.list().size());
+      a.findViewById(R.id.import_save).performClick();
+      waitFor(a::isFinishing);
+      assertEquals(20, db.list().size());
+      assertEquals(17, Tags.filter(db.list(), "聊天时用").size());
+      assertEquals(3, Tags.filter(db.list(), "原内容").size());
+      assertTrue(
+          db.list().stream()
+              .anyMatch(row -> row.mime.equals("image/gif") && row.tags.contains("日常")));
+    }
+  }
+
+  @Test
+  public void importBatchChangingFileDuringPermissionIsNotMoved() throws Exception {
+    Uri first = localPhoto("DCIM/A/"), second = localPhoto("DCIM/B/");
+    PhotoImport.setGalleryDefault(app, Policy.MOVE);
+    album.denyMove = album.enableWritePrompt = true;
+    try (var c = openBatch(Arrays.asList(first, second), app.getPackageName())) {
+      SaveActivity a = c.get();
+      fillPhoto(a).performClick();
+      waitFor(() -> Shadows.shadowOf(a).getLastIntentSenderRequest() != null);
+      int code = Shadows.shadowOf(a).getLastIntentSenderRequest().requestCode;
+      Files.write(album.file(1).toPath(), twoFrameGif());
+      album.denyMove = false;
+      a.onActivityResult(code, Activity.RESULT_OK, null);
+      waitFor(a::isFinishing);
+      assertEquals(1, db.list().size());
+      assertEquals(second, db.list().get(0).uri);
+      assertEquals("DCIM/A/", album.rows.get(1L).getAsString("relative_path"));
+      assertEquals(1, album.moves);
+    }
+  }
+
+  @Test
+  public void importBatchRotationDuringSaveDoesNotReplayCopies() throws Exception {
+    Uri first = localPhoto("DCIM/A/"), second = localPhoto("DCIM/B/");
+    PhotoImport.setGalleryDefault(app, Policy.COPY);
+    java.util.concurrent.CountDownLatch gate = new java.util.concurrent.CountDownLatch(1);
+    try (var c = openBatch(Arrays.asList(first, second), app.getPackageName())) {
+      SaveActivity a = c.get();
+      app.writes.execute(
+          () -> {
+            try {
+              gate.await(10, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+              Thread.currentThread().interrupt();
+            }
+          });
+      fillPhoto(a).performClick();
+      c.recreate();
+      SaveActivity after = c.get();
+      assertFalse(after.findViewById(R.id.import_save).isEnabled());
+      gate.countDown();
+      waitFor(after::isFinishing);
+      assertEquals(2, db.list().size());
+      assertEquals(4, album.rows.size());
+    } finally {
+      gate.countDown();
+    }
+  }
+
+  @Test
+  public void importBatchReadPermissionPauseDoesNotResaveFirstCopy() throws Exception {
+    Uri first = localPhoto("DCIM/A/"), second = localPhoto(Catalog.DIRECTORY);
+    album.sharedOnly = true;
+    try (var c = openBatch(Arrays.asList(first, second), "com.tencent.mm")) {
+      SaveActivity a = c.get();
+      fillPhoto(a).performClick();
+      waitFor(() -> Shadows.shadowOf(a).getLastRequestedPermission() != null);
+      var p = Shadows.shadowOf(a).getLastRequestedPermission();
+      album.sharedOnly = false;
+      a.onRequestPermissionsResult(
+          p.requestCode,
+          p.requestedPermissions,
+          new int[] {android.content.pm.PackageManager.PERMISSION_GRANTED});
+      waitFor(a::isFinishing);
+      assertEquals(2, db.list().size());
+      assertEquals(3, album.rows.size());
+    }
   }
 
   @Test
@@ -2730,7 +3150,7 @@ public class PocketTest {
       assertEquals(Intent.ACTION_OPEN_DOCUMENT, picker.getAction());
       assertTrue(picker.hasCategory(Intent.CATEGORY_OPENABLE));
       assertEquals("image/*", picker.getType());
-      assertFalse(picker.getBooleanExtra(Intent.EXTRA_ALLOW_MULTIPLE, false));
+      assertTrue(picker.getBooleanExtra(Intent.EXTRA_ALLOW_MULTIPLE, false));
       assertTrue(picker.filterEquals(Shadows.shadowOf(activity).getNextStartedActivity()));
       Uri uri = addAlbumEntry();
       activity.onActivityResult(request.requestCode, Activity.RESULT_OK, new Intent().setData(uri));
@@ -3269,11 +3689,9 @@ public class PocketTest {
 
   @Test
   public void personalPhotos() throws Exception {
-    File photos = new File("../../表情").getCanonicalFile();
+    File photos = testPhotos().getCanonicalFile();
     File labels =
-        new File(
-            System.getenv()
-                .getOrDefault("MEMEO_TEST_LABELS", "../../meme-finder/.tools/pocket.json"));
+        new File(System.getenv().getOrDefault("MEMEO_TEST_LABELS", "../本地资料/测试素材/pocket.json"));
     Assume.assumeTrue(photos.isDirectory() && labels.isFile());
     org.json.JSONArray samples =
         new org.json.JSONObject(

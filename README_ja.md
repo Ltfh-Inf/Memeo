@@ -7,7 +7,7 @@
 <p align="center"><a href="./README.md">English</a>　·　<a href="./README_zh_CN.md">简体中文</a>　·　<a href="./README_zh_TW.md">繁體中文</a>　·　<strong>日本語</strong></p>
 
 <p align="center">
-  <img src="docs/images/version.svg" alt="v0.2.41">
+  <img src="docs/images/version.svg" alt="v0.2.43">
   <img src="docs/images/android.svg" alt="Android 8.0+">
   <a href="./LICENSE"><img src="docs/images/license.svg" alt="MITNC-1.0"></a>
 </p>
@@ -38,6 +38,8 @@
 ### ① ミームを保存する
 
 Memeo のホーム画面下部の「＋」からアルバムの画像を選ぶか、ほかのアプリの共有メニューで「Memeo に保存」を選びます。タグか説明を入力して「保存」をタップします。
+
+複数の画像に同じタグと説明を付けて一括追加できます。登録済みのファイルは単独で選ぶと編集でき、一括追加ではスキップします。内容が同じでも別ファイルなら個別に保存します。
 
 ### ② ミームを探す
 

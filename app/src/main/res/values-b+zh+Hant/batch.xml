@@ -1,0 +1,18 @@
+<resources>
+    <string name="batch_selected">已選擇 %1$d 張圖片</string>
+    <string name="batch_selected_skip">已選擇 %1$d 張圖片，其中 %2$d 張已收錄</string>
+    <string name="batch_shared">新圖片共用標籤和描述，已收錄的檔案會跳過</string>
+    <string name="batch_move">可移動的原圖會移至「memeo」，已收錄的檔案會跳過。新圖片共用標籤和描述。</string>
+    <string name="batch_cue">這次選擇適用於整批可移動的相簿原圖。其他新圖片會複製或在原位置收錄。</string>
+    <string name="batch_nothing">所選檔案都已收錄，無需再次儲存</string>
+    <string name="batch_at">預覽第 %1$d 張圖片</string>
+    <string name="batch_more">檢視其餘 %1$d 張圖片</string>
+    <string name="batch_remove_at">從這次選擇中移除第 %1$d 張</string>
+    <string name="batch_remove">移出這次選擇</string>
+    <string name="batch_done">完成</string>
+    <string name="batch_badge">已收錄</string>
+    <string name="batch_progress">儲存中 %1$d / %2$d</string>
+    <string name="batch_result">已新增 %1$d 張，略過 %2$d 張</string>
+    <string name="batch_failed">已新增 %1$d 張，略過 %2$d 張，失敗 %3$d 張</string>
+    <string name="already_registered">此檔案已收錄，已保留原有資訊</string>
+</resources>

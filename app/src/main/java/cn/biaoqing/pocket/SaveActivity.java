@@ -18,6 +18,12 @@ import cn.biaoqing.pocket.PhotoImport.Policy;
 import java.util.*;
 
 public final class SaveActivity extends EntryActivity {
+  private ImportGrid grid;
+  private BatchWriter writer;
+  private Policy batchPolicy;
+  private String batchKey;
+  private TextView title;
+  private LinearLayout actions;
   private Incoming image;
   private Sticker editing;
   private TextView save, status, requirement, delete;
@@ -47,13 +53,16 @@ public final class SaveActivity extends EntryActivity {
   void createContent(Bundle state) {
     Intent intent = getIntent();
     boolean edit = "cn.biaoqing.pocket.EDIT".equals(intent.getAction());
-    Uri source;
+    List<Uri> selected;
     try {
-      source = edit ? intent.getData() : Incoming.source(intent);
-    } catch (RuntimeException e) {
-      source = null;
+      selected =
+          edit && intent.getData() != null
+              ? Collections.singletonList(intent.getData())
+              : Incoming.sources(intent, false);
+    } catch (RuntimeException invalid) {
+      selected = Collections.emptyList();
     }
-    if (source == null) {
+    if (selected.isEmpty()) {
       ui.toast(getString(R.string.no_image));
       finish();
       return;
@@ -65,9 +74,21 @@ public final class SaveActivity extends EntryActivity {
       pendingMove = state.getBoolean("pendingMove");
       pendingRemember = state.getBoolean("pendingRemember");
     }
+    if (selected.size() > 1) grid = new ImportGrid(this, this::selectionChanged);
     setup(edit);
+    if (grid != null && getLastNonConfigurationInstance() instanceof BatchWriter retained) {
+      writer = retained;
+      batchPolicy = writer.policy;
+      grid.set(writer.items, null);
+      tags.setText(writer.tags);
+      description.setText(writer.note);
+      disableEditor();
+      if (writer.awaitingWrite) writeResult = writer::permissionResult;
+      writer.attach(this);
+      return;
+    }
     // Both inputs have stable IDs so Android can restore an unfinished draft.
-    load(source, edit, state == null || !state.getBoolean("loadedEdit"));
+    load(selected, edit, state);
   }
 
   private void setup(boolean edit) {
@@ -83,57 +104,46 @@ public final class SaveActivity extends EntryActivity {
             });
     back.setPadding(0, 0, ui.dp(12), 0);
     header.addView(back);
-    TextView title =
-        ui.text(
-            edit ? getString(R.string.edit_title) : getString(R.string.save_title), 19, INK, true);
+    title = ui.text(getString(edit ? R.string.edit_title : R.string.add_sticker), 19, INK, true);
     title.setGravity(Gravity.CENTER);
     ui.fill(header, title, ui.dp(46));
     save = ui.button(getString(R.string.save), VIOLET, WHITE, v -> withAlbum(this::save));
     save.setId(R.id.import_save);
     save.setEnabled(false);
     save.setAlpha(.45f);
+    back.setMinWidth(
+        Math.round(save.getPaint().measureText(save.getText().toString()))
+            + save.getPaddingLeft()
+            + save.getPaddingRight());
     header.addView(save);
     ui.block(root, header, ui.dp(50));
     ui.gap(root, 12);
     ScrollView scroll = new ScrollView(this);
     LinearLayout form = ui.box(true);
     scroll.addView(form);
-    preview = new ImageView(this);
-    preview.setScaleType(ImageView.ScaleType.FIT_CENTER);
-    preview.setBackground(ui.round(WHITE, 22));
-    preview.setClipToOutline(true);
-    preview.setContentDescription(getString(R.string.preview));
-    ui.block(
-        form,
-        preview,
-        ui.dp(
-            Math.min(
-                280, Math.max(145, getResources().getConfiguration().screenHeightDp * 29 / 100))));
-    ui.gap(form, 10);
+    if (grid != null) ui.block(form, grid.view, WRAP_CONTENT);
+    else {
+      preview = new ImageView(this);
+      preview.setScaleType(ImageView.ScaleType.FIT_CENTER);
+      preview.setBackground(ui.round(WHITE, 22));
+      preview.setClipToOutline(true);
+      preview.setContentDescription(getString(R.string.preview));
+      ui.block(
+          form,
+          preview,
+          ui.dp(
+              Math.min(
+                  280,
+                  Math.max(145, getResources().getConfiguration().screenHeightDp * 29 / 100))));
+      ui.gap(form, 10);
+    }
     status = ui.text(getString(R.string.loading_image), 13, MUTED, false);
     status.setId(R.id.import_action);
-    if (edit) {
-      LinearLayout actions = ui.box(false);
-      ui.fill(actions, status, WRAP_CONTENT);
-      delete =
-          ui.button(
-              getString(R.string.delete_sticker),
-              0xffffedf0,
-              0xffba3044,
-              v -> {
-                if (!writing && editing != null) confirmDelete(editing, this::finish);
-              });
-      delete.setId(R.id.delete_sticker);
-      delete.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_trash, 0, 0, 0);
-      delete.setCompoundDrawablePadding(ui.dp(5));
-      delete.setEnabled(false);
-      delete.setAlpha(.45f);
-      actions.addView(delete);
-      form.addView(actions);
-    } else {
-      status.setGravity(Gravity.CENTER);
-      form.addView(status);
-    }
+    actions = ui.box(false);
+    ui.fill(actions, status, WRAP_CONTENT);
+    status.setGravity(Gravity.CENTER);
+    form.addView(actions);
+    if (edit) showEditActions();
     ui.gap(form, 18);
     LinearLayout heading = ui.box(false);
     TextView tagsLabel = ui.text(getString(R.string.tags), 18, INK, true);
@@ -189,27 +199,62 @@ public final class SaveActivity extends EntryActivity {
     return input;
   }
 
-  private void load(Uri uri, boolean edit, boolean initial) {
+  private void showEditActions() {
+    title.setText(R.string.edit_title);
+    if (delete != null) return;
+    status.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+    delete =
+        ui.button(
+            getString(R.string.delete_sticker),
+            0xffffedf0,
+            0xffba3044,
+            v -> {
+              if (!writing && editing != null) confirmDelete(editing, this::finish);
+            });
+    delete.setId(R.id.delete_sticker);
+    delete.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_trash, 0, 0, 0);
+    delete.setCompoundDrawablePadding(ui.dp(5));
+    delete.setEnabled(false);
+    delete.setAlpha(.45f);
+    actions.addView(delete);
+  }
+
+  private void load(List<Uri> selected, boolean edit, Bundle state) {
     boolean gallery = !edit && PhotoImport.fromGallery(this);
+    boolean initial = state == null || !state.getBoolean("loadedEdit");
+    int[] excluded = state == null ? null : state.getIntArray("excluded");
     pocket.reads.execute(
         () -> {
           try {
             List<Sticker> list = pocket.catalog.list();
-            Sticker match = null;
-            if (edit)
-              for (Sticker s : list)
-                if (s.uri.equals(uri)) {
-                  match = s;
-                  break;
-                }
-            if (edit && match == null) throw new IllegalStateException();
-            Incoming incoming = edit ? null : Incoming.open(this, uri);
-            boolean duplicate =
-                !edit && list.stream().anyMatch(s -> s.digest.equals(incoming.digest));
-            PhotoImport plan =
-                edit || duplicate ? PhotoImport.COPY : PhotoImport.inspect(this, uri, gallery);
-            Sticker item = match;
             List<String> words = Tags.common(list);
+            List<ImportItem> items = ImportItem.resolve(pocket, selected, gallery, list);
+            if (grid != null) {
+              pocket.main.post(
+                  () -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    showCommon(words);
+                    // Remember the choice for this set of movable MediaStore files only.
+                    StringBuilder key = new StringBuilder();
+                    for (ImportItem item : items)
+                      if (item.existing == null && item.plan.mode == PhotoImport.Mode.MOVE)
+                        key.append(android.content.ContentUris.parseId(item.plan.item)).append(',');
+                    batchKey = key.toString();
+                    grid.set(items, excluded);
+                    if (!batchKey.isEmpty())
+                      chooseImport(getString(R.string.batch_selected, items.size()));
+                    else {
+                      batchPolicy = Policy.COPY;
+                      selectionChanged();
+                    }
+                  });
+              return;
+            }
+            ImportItem entry = items.get(0);
+            Sticker item = entry.existing;
+            if (edit && (item == null || !item.uri.equals(entry.uri)))
+              throw new IllegalStateException();
+            Incoming incoming = item == null ? Incoming.open(this, entry.uri) : null;
             pocket.main.post(
                 () -> {
                   if (isDestroyed() || isFinishing()) {
@@ -218,49 +263,37 @@ public final class SaveActivity extends EntryActivity {
                   }
                   image = incoming;
                   editing = item;
-                  source = plan;
-                  if (initial && edit) {
-                    tags.setText(item.tags);
-                    tags.setSelection(tags.length());
-                    description.setText(item.description);
-                  }
-                  Pictures.show(preview, edit ? null : image.file, uri, 1160, true);
-                  String format =
-                      (edit ? item.mime : image.mime).substring(6).toUpperCase(Locale.ROOT);
-                  if (plan.mode == PhotoImport.Mode.MOVE) {
-                    chooseImport(format);
-                  } else {
-                    if (duplicate) {
-                      status.setText(getString(R.string.duplicate));
-                      status.setTextColor(0xff94430b);
-                    } else {
-                      int label =
-                          edit
-                              ? R.string.stored_image
-                              : plan.mode == PhotoImport.Mode.REGISTER
-                                  ? R.string.register_image
-                                  : R.string.new_image;
-                      status.setText(getString(label, format));
+                  source = entry.plan;
+                  if (item != null) {
+                    showEditActions();
+                    if (initial) {
+                      tags.setText(item.tags);
+                      tags.setSelection(tags.length());
+                      description.setText(item.description);
                     }
-                    enableEditor();
-                  }
-                  if (delete != null) {
                     delete.setEnabled(true);
                     delete.setAlpha(1f);
                   }
-                  if (!words.isEmpty()) {
-                    common.addView(ui.text(getString(R.string.common_tags), 15, INK, true));
-                    ui.gap(common, 6);
-                    LinearLayout row = ui.box(false);
-                    for (String word : words.subList(0, Math.min(words.size(), 24))) {
-                      TextView chip = ui.chip(word, false, v -> toggle(word));
-                      row.addView(chip, WRAP_CONTENT, ui.dp(38));
-                      ui.gap(row, 7);
-                    }
-                    ui.block(common, ui.strip(row), ui.dp(46));
-                    ui.change(tags, this::paintChips);
-                    paintChips();
+                  Pictures.show(
+                      preview,
+                      item != null ? null : image.file,
+                      item != null ? item.uri : entry.uri,
+                      1160,
+                      true);
+                  String format =
+                      (item != null ? item.mime : image.mime).substring(6).toUpperCase(Locale.ROOT);
+                  if (item == null && source.mode == PhotoImport.Mode.MOVE) chooseImport(format);
+                  else {
+                    int label =
+                        item != null
+                            ? R.string.stored_image
+                            : source.mode == PhotoImport.Mode.REGISTER
+                                ? R.string.register_image
+                                : R.string.new_image;
+                    status.setText(getString(label, format));
+                    enableEditor();
                   }
+                  showCommon(words);
                 });
           } catch (Exception e) {
             pocket.main.post(
@@ -273,6 +306,40 @@ public final class SaveActivity extends EntryActivity {
                 });
           }
         });
+  }
+
+  private void showCommon(List<String> words) {
+    if (!words.isEmpty()) {
+      common.addView(ui.text(getString(R.string.common_tags), 15, INK, true));
+      ui.gap(common, 6);
+      LinearLayout row = ui.box(false);
+      for (String word : words.subList(0, Math.min(words.size(), 24))) {
+        TextView chip = ui.chip(word, false, v -> toggle(word));
+        row.addView(chip, WRAP_CONTENT, ui.dp(38));
+        ui.gap(row, 7);
+      }
+      ui.block(common, ui.strip(row), ui.dp(46));
+      ui.change(tags, this::paintChips);
+      paintChips();
+    }
+  }
+
+  private void selectionChanged() {
+    if (batchPolicy == null || writing) return;
+    int remaining = grid.eligible();
+    boolean hasMove =
+        grid.selected().stream().anyMatch(it -> it.plan.mode == PhotoImport.Mode.MOVE);
+    status.setText(
+        remaining == 0
+            ? R.string.batch_nothing
+            : hasMove && batchPolicy == Policy.MOVE ? R.string.batch_move : R.string.batch_shared);
+    enableEditor();
+    if (remaining == 0) {
+      save.setEnabled(false);
+      save.setAlpha(.45f);
+      tags.setEnabled(false);
+      description.setEnabled(false);
+    }
   }
 
   private void paintSelected() {
@@ -288,7 +355,7 @@ public final class SaveActivity extends EntryActivity {
   }
 
   private void toggle(String tag) {
-    if (writing) return;
+    if (writing || !tags.isEnabled()) return;
     List<String> values = Tags.split(tags.getText().toString());
     if (!values.removeIf(s -> Tags.key(s).equals(Tags.key(tag)))) values.add(tag);
     if (!values.isEmpty()) values.add(""); // Leave space for the next tag.
@@ -307,8 +374,9 @@ public final class SaveActivity extends EntryActivity {
     }
   }
 
-  // On recreation, restore an in-progress choice only for the same MediaStore item and bytes.
+  // Retain a pending choice across rotation only for the same move candidates.
   private String photoKey() {
+    if (grid != null) return batchKey;
     return source.item.toString() + "#" + image.digest;
   }
 
@@ -319,7 +387,7 @@ public final class SaveActivity extends EntryActivity {
     save.setAlpha(1f);
   }
 
-  // Only a verified, movable gallery original reaches this step. Chat shares, duplicates
+  // Only a verified, movable gallery original reaches this step. Chat shares
   // and existing album entries never consult or modify the user's gallery default.
   private void chooseImport(String format) {
     String key = photoKey();
@@ -348,7 +416,9 @@ public final class SaveActivity extends EntryActivity {
     ui.fill(header, ui.text(getString(R.string.import_title), 20, INK, true), WRAP_CONTENT);
     body.addView(header);
     ui.gap(body, 14);
-    TextView cue = ui.text(getString(R.string.import_cue), 14, MUTED, false);
+    TextView cue =
+        ui.text(
+            getString(grid == null ? R.string.import_cue : R.string.batch_cue), 14, MUTED, false);
     cue.setPadding(ui.dp(4), 0, 0, 0);
     body.addView(cue);
     ui.gap(body, 16);
@@ -404,6 +474,13 @@ public final class SaveActivity extends EntryActivity {
   }
 
   private void applyChoice(Policy choice, String format) {
+    if (grid != null) {
+      batchPolicy = choice;
+      if (choice == Policy.MOVE) confirmedPhoto = batchKey;
+      else copyInstead = batchKey;
+      selectionChanged();
+      return;
+    }
     if (choice == Policy.COPY) {
       copyInstead = photoKey();
       source = PhotoImport.COPY;
@@ -425,13 +502,35 @@ public final class SaveActivity extends EntryActivity {
       return;
     }
     askedRead = askedWrite = false;
+    disableEditor();
+    if (grid != null) {
+      writer = new BatchWriter(pocket, grid.selected(), batchPolicy, words, note);
+      writer.attach(this);
+      writer.start();
+    } else write();
+  }
+
+  private void disableEditor() {
     writing = true;
+    if (grid != null) grid.lock();
     if (delete != null) delete.setEnabled(false);
     save.setEnabled(false);
     save.setText(getString(R.string.saving));
     tags.setEnabled(false);
     description.setEnabled(false);
-    write();
+  }
+
+  void progress(int current, int total) {
+    if (!isFinishing() && !isDestroyed())
+      status.setText(getString(R.string.batch_progress, current, total));
+  }
+
+  void finishBatch(int added, int skipped, int failed) {
+    if (isFinishing() || isDestroyed()) return;
+    String msg = getString(R.string.batch_result, added, skipped);
+    if (failed > 0) msg = getString(R.string.batch_failed, added, skipped, failed);
+    ui.toast(msg);
+    finish();
   }
 
   private void write() {
@@ -450,7 +549,7 @@ public final class SaveActivity extends EntryActivity {
                 editing != null
                     ? getString(R.string.details_updated)
                     : !inserted
-                        ? getString(R.string.duplicate_updated)
+                        ? getString(R.string.already_registered)
                         : switch (source.mode) {
                           case MOVE -> getString(R.string.moved);
                           case REGISTER -> getString(R.string.registered);
@@ -475,20 +574,9 @@ public final class SaveActivity extends EntryActivity {
       return;
     }
     if (error instanceof PhotoImport.ReadRequired && !askedRead && Build.VERSION.SDK_INT >= 29) {
-      String permission =
-          Build.VERSION.SDK_INT >= 33
-              ? Manifest.permission.READ_MEDIA_IMAGES
-              : Manifest.permission.READ_EXTERNAL_STORAGE;
-      if (checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED) {
-        askedRead = awaitingPermission = true;
-        status.setText(R.string.read_explanation);
-        String[] permissions =
-            Build.VERSION.SDK_INT >= 34
-                ? new String[] {permission, Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED}
-                : new String[] {permission};
-        requestPermissions(permissions, READ_ITEM);
-        return;
-      }
+      askedRead = awaitingPermission = true;
+      if (requestPhotoRead()) return;
+      awaitingPermission = false;
     }
     if (error instanceof SecurityException denied
         && source.mode == PhotoImport.Mode.MOVE
@@ -520,6 +608,21 @@ public final class SaveActivity extends EntryActivity {
     save.setText(getString(R.string.save));
   }
 
+  boolean requestPhotoRead() {
+    String permission =
+        Build.VERSION.SDK_INT >= 33
+            ? Manifest.permission.READ_MEDIA_IMAGES
+            : Manifest.permission.READ_EXTERNAL_STORAGE;
+    if (checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED) return false;
+    status.setText(R.string.read_explanation);
+    String[] permissions =
+        Build.VERSION.SDK_INT >= 34
+            ? new String[] {permission, Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED}
+            : new String[] {permission};
+    requestPermissions(permissions, READ_ITEM);
+    return true;
+  }
+
   private void permissionResult(boolean allowed) {
     if (!awaitingPermission || isFinishing() || isDestroyed()) return;
     if (allowed) write();
@@ -530,16 +633,18 @@ public final class SaveActivity extends EntryActivity {
   @Override
   public void onRequestPermissionsResult(int code, String[] permissions, int[] grants) {
     super.onRequestPermissionsResult(code, permissions, grants);
-    if (code == READ_ITEM && askedRead) {
+    if (code == READ_ITEM && (writer != null ? writer.awaitingRead : askedRead)) {
       boolean granted = false;
       for (int value : grants) if (value == PackageManager.PERMISSION_GRANTED) granted = true;
-      permissionResult(granted);
+      if (writer != null) writer.permissionResult(granted);
+      else permissionResult(granted);
     }
   }
 
   @Override
   protected void onSaveInstanceState(Bundle out) {
     out.putBoolean("loadedEdit", editing != null);
+    if (grid != null) out.putIntArray("excluded", grid.excluded());
     out.putString("confirmedPhoto", confirmedPhoto);
     out.putString("copyInstead", copyInstead);
     if (importDialog != null && importDialog.isShowing()) {
@@ -551,7 +656,15 @@ public final class SaveActivity extends EntryActivity {
   }
 
   @Override
+  public Object onRetainNonConfigurationInstance() {
+    if (writer != null) writer.attach(null);
+    return writer;
+  }
+
+  @Override
   protected void onDestroy() {
+    if (grid != null) grid.close();
+    if (writer != null) writer.detach(this);
     if (preview != null) Pictures.stop(preview);
     if (importDialog != null) importDialog.dismiss();
     if (image != null && (!writing || awaitingPermission)) image.close();

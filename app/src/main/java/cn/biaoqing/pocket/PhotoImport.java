@@ -7,6 +7,7 @@ import android.content.*;
 import android.database.Cursor;
 import android.net.Uri;
 import android.os.Build;
+import android.provider.DocumentsContract;
 import android.provider.MediaStore;
 import java.io.*;
 import java.util.List;
@@ -19,16 +20,25 @@ final class PhotoImport {
     REGISTER
   }
 
-  static final PhotoImport COPY = new PhotoImport(Mode.COPY, null, null, null);
+  static final PhotoImport COPY = new PhotoImport(Mode.COPY, null, null, null, null, null);
   final Mode mode;
   final Uri item;
   private final String path, name;
+  private final Long revision, size;
+  private static final String REVISION =
+      Build.VERSION.SDK_INT >= 30 ? GENERATION_MODIFIED : DATE_MODIFIED;
 
-  private PhotoImport(Mode mode, Uri item, String path, String name) {
+  private static Long value(Cursor row, int column) {
+    return row.isNull(column) ? null : row.getLong(column);
+  }
+
+  private PhotoImport(Mode mode, Uri item, String path, String name, Long revision, Long size) {
     this.mode = mode;
     this.item = item;
     this.path = path;
     this.name = name;
+    this.revision = revision;
+    this.size = size;
   }
 
   private static SharedPreferences preferences(Context c) {
@@ -86,16 +96,42 @@ final class PhotoImport {
     };
   }
 
-  static PhotoImport inspect(Context context, Uri source, boolean gallery) {
-    if (Build.VERSION.SDK_INT < 29 || source == null || !"content".equals(source.getScheme()))
-      return COPY;
+  // A document URI and the two MediaStore collection aliases can point to one image.
+  // For opaque providers we keep the original URI and never guess an ID from a filename.
+  static Uri resolve(Context context, Uri source) {
+    if (source == null || !"content".equals(source.getScheme())) return null;
     try {
-      Uri media = source;
       if ("com.android.providers.media.documents".equals(source.getAuthority())
           || "com.android.externalstorage.documents".equals(source.getAuthority())) {
-        // Let Android resolve the document; never derive an ID from an arbitrary file name.
-        media = MediaStore.getMediaUri(context, source);
+        if (Build.VERSION.SDK_INT >= 29) {
+          try {
+            Uri resolved = MediaStore.getMediaUri(context, source);
+            if (resolved != null) return resolved;
+          } catch (IllegalArgumentException | UnsupportedOperationException unsupported) {
+            // Some older MediaProviders do not offer the document conversion call.
+          }
+        }
+        if ("com.android.providers.media.documents".equals(source.getAuthority())) {
+          String id = DocumentsContract.getDocumentId(source);
+          if (id.matches("image:[0-9]+"))
+            return ContentUris.withAppendedId(
+                MediaStore.Images.Media.EXTERNAL_CONTENT_URI, Long.parseLong(id.substring(6)));
+        }
+        return null;
       }
+      return source;
+    } catch (RuntimeException unavailable) {
+      return null;
+    }
+  }
+
+  static PhotoImport inspect(Context context, Uri source, boolean gallery) {
+    return inspectMedia(context, resolve(context, source), gallery);
+  }
+
+  static PhotoImport inspectMedia(Context context, Uri media, boolean gallery) {
+    if (Build.VERSION.SDK_INT < 29) return COPY;
+    try {
       if (media == null || !MediaStore.AUTHORITY.equals(media.getAuthority())) return COPY;
       List<String> parts = media.getPathSegments();
       boolean images =
@@ -111,7 +147,9 @@ final class PhotoImport {
               .getContentResolver()
               .query(
                   media,
-                  new String[] {_ID, VOLUME_NAME, RELATIVE_PATH, DISPLAY_NAME, MIME_TYPE},
+                  new String[] {
+                    _ID, VOLUME_NAME, RELATIVE_PATH, DISPLAY_NAME, MIME_TYPE, REVISION, SIZE
+                  },
                   Catalog.visibleFilter(),
                   null,
                   null)) {
@@ -132,7 +170,9 @@ final class PhotoImport {
             inside ? Mode.REGISTER : Mode.MOVE,
             ContentUris.withAppendedId(Catalog.ALBUM, id),
             path,
-            name);
+            name,
+            value(row, 5),
+            value(row, 6));
       }
     } catch (RuntimeException unavailable) {
       return COPY;
@@ -150,13 +190,16 @@ final class PhotoImport {
     try (Cursor c =
         resolver.query(
             Catalog.ALBUM,
-            new String[] {_ID, RELATIVE_PATH, DISPLAY_NAME},
+            new String[] {_ID, RELATIVE_PATH, DISPLAY_NAME, REVISION, SIZE},
             _ID + "=? AND " + Catalog.visibleFilter(),
             new String[] {String.valueOf(id)},
             null)) {
       if (c == null || !c.moveToFirst()) throw new ReadRequired();
-      if (c.getLong(0) != id || !path.equals(c.getString(1)) || !name.equals(c.getString(2)))
-        throw new Changed();
+      if (c.getLong(0) != id
+          || !path.equals(c.getString(1))
+          || !name.equals(c.getString(2))
+          || (revision != null && !revision.equals(value(c, 3)))
+          || (size != null && !size.equals(value(c, 4)))) throw new Changed();
     } catch (SecurityException denied) {
       throw new ReadRequired();
     }

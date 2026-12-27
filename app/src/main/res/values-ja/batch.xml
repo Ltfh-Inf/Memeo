@@ -1,0 +1,18 @@
+<resources>
+    <string name="batch_selected">%1$d 枚を選択中</string>
+    <string name="batch_selected_skip">選択中 %1$d 枚 · 登録済み %2$d 枚</string>
+    <string name="batch_shared">新しい画像に同じタグと説明を付けます。登録済みのファイルはスキップします。</string>
+    <string name="batch_move">移動可能な元画像は「memeo」に移動し、登録済みはスキップします。新しい画像に同じタグと説明を付けます。</string>
+    <string name="batch_cue">移動可能な元画像すべてに適用されます。その他の新しい画像はコピーするか、そのまま登録します。</string>
+    <string name="batch_nothing">選択したファイルはすべて登録済みです。</string>
+    <string name="batch_at">%1$d 枚目をプレビュー</string>
+    <string name="batch_more">残り %1$d 枚を表示</string>
+    <string name="batch_remove_at">%1$d 枚目を選択から外す</string>
+    <string name="batch_remove">選択を解除</string>
+    <string name="batch_done">完了</string>
+    <string name="batch_badge">登録済</string>
+    <string name="batch_progress">保存中 %1$d / %2$d</string>
+    <string name="batch_result">追加 %1$d 枚、スキップ %2$d 枚</string>
+    <string name="batch_failed">追加 %1$d 枚、スキップ %2$d 枚、失敗 %3$d 枚</string>
+    <string name="already_registered">登録済みのため、元の情報を保持しました。</string>
+</resources>

@@ -1,0 +1,6 @@
+{
+  "zh-CN": "• 支持从主页「＋」或相册分享一次添加多张表情，共用一组标签和描述。\n• 即使内容相同，不同文件也会分别保存。已收录的文件单选时直接编辑，批量添加时自动跳过。",
+  "zh-TW": "• 可從首頁「＋」或相簿分享一次新增多張表情，共用標籤和描述。\n• 內容相同的不同檔案也會分別儲存。已收錄的檔案單選時直接編輯，批次新增時自動略過。",
+  "en": "• Select multiple images with + or share them from your gallery to add them with the same tags and description.\n• Separate files stay separate even when their contents match. Open a saved file to edit it, or add a batch to skip saved files.",
+  "ja": "• ホームの「＋」やギャラリーからの共有で、複数の画像に同じタグと説明を付けて追加できます。\n• 内容が同じでも別ファイルなら個別に保存します。登録済みのファイルは単独で開くと編集でき、一括追加ではスキップします。"
+}

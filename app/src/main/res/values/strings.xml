@@ -114,7 +114,6 @@
     <string name="send_image">Send %1$s</string>
     <string name="no_image">No image received. Use Share or Open with.</string>
     <string name="edit_title">Edit meme</string>
-    <string name="save_title">Save meme</string>
     <string name="save">Save</string>
     <string name="preview">Meme preview</string>
     <string name="loading_image">Loading image…</string>
@@ -123,7 +122,6 @@
     <string name="tags_hint">Use spaces or commas</string>
     <string name="description">Description</string>
     <string name="description_hint">Describe the scene, action or text</string>
-    <string name="duplicate">Already saved. Saving replaces its tags and description.</string>
     <string name="common_tags">Frequent tags</string>
     <string name="not_in_gallery">This image is no longer in the gallery</string>
     <string name="load_failed">Could not load the image. Check its format, size or access permissions.</string>
@@ -132,7 +130,6 @@
     <string name="enter_details">Enter a tag or description</string>
     <string name="saving">Saving…</string>
     <string name="details_updated">Meme updated</string>
-    <string name="duplicate_updated">Existing tags and description replaced</string>
     <string name="moved">Original moved to “memeo”</string>
     <string name="registered">Added to your library</string>
     <string name="saved">Saved to “memeo”</string>
@@ -140,7 +137,7 @@
     <string name="copy_retry">Original not moved. Tap Save again to keep it and save a copy.</string>
     <string name="read_retry">Allow access to this image and try again. No extra copy will be made.</string>
     <string name="save_failed">Could not save. Check the image and available storage.</string>
-    <string name="help_text">Tap + to pick an image, or choose “%1$s” from Share or Open with. Add tags, a description or both. Separate tags with spaces. Saving a duplicate replaces its tags and description.\n\nCopy keeps the original. Move leaves no copy in the previous location. To reuse a choice, select Remember choice and tap OK. Change it in Settings → Gallery imports. Files change only when you tap Save. Images from QQ, WeChat or unknown sources are copied.\n\nTap to edit or hold to select multiple memes. Selections persist across searches. Confirming Delete permanently removes the selected images and usage history, including originals you moved here.\n\nAllow Memeo to display over other apps. The bubble starts when you open Memeo or unlock after restarting. If your phone manages auto-start, enable it for Memeo. Disable the bubble temporarily from the home screen or notification.\n\nTap the bubble to see frequent tags and the memes you use most (up to %2$d). Leave search blank and tap Next to browse. Separate keywords with spaces to search tags and descriptions. Hide the keyboard for the full panel. Hold to preview and slide between memes. Release to close. To send, drag right away and release in the chat once the panel moves aside. To cancel, drag to the bottom and release when prompted.\n\nImages removed from the “memeo” album no longer appear. Uninstalling removes local tags and descriptions. Change language in Settings → Language.</string>
+    <string name="help_text">Tap + to pick one or more images, or choose “%1$s” from Share or Open with. Enter tags separated by spaces, a description, or both. A batch shares the same details. Different files are saved separately, even if identical. Selecting a saved file opens its editor. Batches skip saved files.\n\nCopy keeps the original. Move leaves no copy in the previous location. To reuse a choice, select Remember choice and tap OK. Change it in Settings → Gallery imports. Files change only when you tap Save. Images from QQ, WeChat or unknown sources are copied.\n\nTap to edit or hold to select multiple memes. Selections persist across searches. Confirming Delete permanently removes the selected images and usage history, including originals you moved here.\n\nAllow Memeo to display over other apps. The bubble starts when you open Memeo or unlock after restarting. If your phone manages auto-start, enable it for Memeo. Disable the bubble temporarily from the home screen or notification.\n\nTap the bubble to see frequent tags and the memes you use most (up to %2$d). Leave search blank and tap Next to browse. Separate keywords with spaces to search tags and descriptions. Hide the keyboard for the full panel. Hold to preview and slide between memes. Release to close. To send, drag right away and release in the chat once the panel moves aside. To cancel, drag to the bottom and release when prompted.\n\nImages removed from the “memeo” album no longer appear. Uninstalling removes local tags and descriptions. Change language in Settings → Language.</string>
     <string name="developer_name" translatable="false">Ltfh-Inf</string>
     <string name="about">About</string>
     <string name="disclaimer">Disclaimer</string>

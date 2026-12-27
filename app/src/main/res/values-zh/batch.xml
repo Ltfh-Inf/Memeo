@@ -1,0 +1,18 @@
+<resources>
+    <string name="batch_selected">已选择 %1$d 张图片</string>
+    <string name="batch_selected_skip">已选择 %1$d 张图片，其中 %2$d 张已收录</string>
+    <string name="batch_shared">新图片共用标签和描述，已收录的文件会跳过</string>
+    <string name="batch_move">可移动的原图将移至「memeo」，已收录的文件会跳过。新图片共用标签和描述。</string>
+    <string name="batch_cue">本次选择适用于整批可移动的相册原图。其他新图片会复制或在原位置收录。</string>
+    <string name="batch_nothing">所选文件都已收录，无需再次保存</string>
+    <string name="batch_at">预览第 %1$d 张图片</string>
+    <string name="batch_more">查看其余 %1$d 张图片</string>
+    <string name="batch_remove_at">从本次选择中移除第 %1$d 张</string>
+    <string name="batch_remove">移出本次选择</string>
+    <string name="batch_done">完成</string>
+    <string name="batch_badge">已收录</string>
+    <string name="batch_progress">保存中 %1$d / %2$d</string>
+    <string name="batch_result">已新增 %1$d 张，跳过 %2$d 张</string>
+    <string name="batch_failed">已新增 %1$d 张，跳过 %2$d 张，失败 %3$d 张</string>
+    <string name="already_registered">该文件已收录，原有信息已保留</string>
+</resources>

@@ -1,0 +1,18 @@
+<resources>
+    <string name="batch_selected">Selected: %1$d</string>
+    <string name="batch_selected_skip">Selected: %1$d · Already saved: %2$d</string>
+    <string name="batch_shared">New images share these tags and description. Already saved files are skipped.</string>
+    <string name="batch_move">Move eligible originals. Skip saved files. Apply these tags and description to all new images.</string>
+    <string name="batch_cue">Choose once for all eligible photos. Other new images will be copied or registered in place.</string>
+    <string name="batch_nothing">All selected files are already saved. Nothing to import.</string>
+    <string name="batch_at">Preview image %1$d</string>
+    <string name="batch_more">View remaining images (%1$d)</string>
+    <string name="batch_remove_at">Deselect image %1$d</string>
+    <string name="batch_remove">Deselect</string>
+    <string name="batch_done">Done</string>
+    <string name="batch_badge">Saved</string>
+    <string name="batch_progress">Saving… %1$d / %2$d</string>
+    <string name="batch_result">Added %1$d · Skipped %2$d</string>
+    <string name="batch_failed">Added %1$d · Skipped %2$d · Failed %3$d</string>
+    <string name="already_registered">Already saved. Existing details kept.</string>
+</resources>

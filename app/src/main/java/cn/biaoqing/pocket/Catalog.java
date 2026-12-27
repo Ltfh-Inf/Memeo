@@ -34,7 +34,6 @@ final class Catalog extends SQLiteOpenHelper {
         "CREATE TABLE tagged (id INTEGER PRIMARY KEY,digest TEXT NOT NULL,tags TEXT NOT NULL,mime"
             + " TEXT NOT NULL, uses INTEGER NOT NULL DEFAULT 0, last_used INTEGER NOT NULL DEFAULT"
             + " 0, description TEXT NOT NULL DEFAULT '', added INTEGER NOT NULL DEFAULT 0)");
-    db.execSQL("CREATE INDEX by_digest ON tagged(digest)");
   }
 
   @Override
@@ -76,22 +75,22 @@ final class Catalog extends SQLiteOpenHelper {
 
   // Start from our registrations, never enumerate unregistered photos in the album.
   List<Sticker> list() {
-    return list(null, false);
+    return list(false);
   }
 
   List<Sticker> byUsage() {
-    return list(null, true);
+    return list(true);
   }
 
-  private List<Sticker> list(String digest, boolean byUsage) {
+  private List<Sticker> list(boolean byUsage) {
     List<Sticker> rows = new ArrayList<>();
     try (Cursor c =
         getReadableDatabase()
             .query(
                 "tagged",
                 null,
-                digest == null ? null : "digest=?",
-                digest == null ? null : new String[] {digest},
+                null,
+                null,
                 null,
                 null,
                 byUsage
@@ -248,17 +247,17 @@ final class Catalog extends SQLiteOpenHelper {
   boolean save(Incoming image, String tags, String description, PhotoImport source)
       throws IOException {
     ContentValues row = metadata(tags, description);
-    for (Sticker s : list(image.digest, false)) {
-      if (!exists(s)) continue;
-      // The bytes are identical. Replace both fields, keeping the album URI and usage history.
-      updateMetadata(s, row);
-      return false;
-    }
     if (source != PhotoImport.COPY) {
       source.verify(resolver, image);
       SQLiteDatabase db = getWritableDatabase();
       db.beginTransaction();
       try {
+        // Another import may already have registered this exact album item.
+        // Only an explicit edit can change its metadata.
+        if (source.mode == PhotoImport.Mode.REGISTER
+            && DatabaseUtils.queryNumEntries(
+                    db, "tagged", "id=?", new String[] {Long.toString(id(source.item))})
+                > 0) return false;
         register(db, row, source.item, image);
         // Prepare the local record before changing the file. A rejected update rolls it back.
         if (source.mode == PhotoImport.Mode.MOVE) source.move(resolver);
@@ -268,13 +267,8 @@ final class Catalog extends SQLiteOpenHelper {
       }
       return true;
     }
-    String name =
-        "BQ_"
-            + System.currentTimeMillis()
-            + "_"
-            + image.digest.substring(0, 8)
-            + "."
-            + PhotoTypes.extension(image.mime);
+    // Distinct inputs can have identical bytes and arrive in the same millisecond.
+    String name = "BQ_" + UUID.randomUUID() + "." + PhotoTypes.extension(image.mime);
     ContentValues meta = new ContentValues();
     meta.put(DISPLAY_NAME, name);
     meta.put(MIME_TYPE, image.mime);
