@@ -133,6 +133,7 @@ public final class InfoActivity extends Screen {
   private void disclaimer(LinearLayout content) {
     LinearLayout body = card(content);
     section(body, R.string.notice_images, R.string.notice_images_body);
+    section(body, R.string.notice_use, R.string.notice_use_body);
     section(body, R.string.notice_storage, R.string.notice_storage_body);
     section(body, R.string.notice_data, R.string.notice_data_body);
     section(body, R.string.notice_send, R.string.notice_send_body);

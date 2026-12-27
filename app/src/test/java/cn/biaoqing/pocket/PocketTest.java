@@ -37,6 +37,7 @@ public class PocketTest {
   @Before
   public void setup() throws Exception {
     app = (Pocket) RuntimeEnvironment.getApplication();
+    EntryActivity.accept(app);
     db = app.catalog;
     album = new AlbumDouble();
     album.install(app);
@@ -2453,7 +2454,8 @@ public class PocketTest {
   }
 
   @Test
-  public void bootReceiverIsRegisteredAndDoesNotOpenUiOrNeedPriorUse() throws Exception {
+  public void bootReceiverStartsWithoutOpeningUiAfterAgreementAndOverlayPermission()
+      throws Exception {
     Intent boot = new Intent(Intent.ACTION_BOOT_COMPLETED).setPackage(app.getPackageName());
     var receiver =
         app.getPackageManager().getReceiverInfo(new ComponentName(app, BootReceiver.class), 0);
@@ -3685,6 +3687,124 @@ public class PocketTest {
     }
   }
 
+  private void firstUse() {
+    app.getSharedPreferences("disclaimer", Context.MODE_PRIVATE).edit().clear().apply();
+    assertFalse(EntryActivity.accepted(app));
+  }
+
+  private Dialog notice() throws Exception {
+    Dialog dialog = ShadowDialog.getLatestDialog();
+    assertNotNull(dialog);
+    assertTrue(dialog.isShowing());
+    View agree = dialog.findViewById(R.id.notice_agree);
+    assertNotNull(agree);
+    waitFor(() -> agree.getWidth() > 0);
+    return dialog;
+  }
+
+  @Test
+  public void firstUseDeclineAndBackKeepOverlayAndLibraryClosed() throws Exception {
+    firstUse();
+    ShadowSettings.setCanDrawOverlays(true);
+    var shadow = Shadows.shadowOf((Application) app);
+    new BootReceiver().onReceive(app, new Intent(Intent.ACTION_BOOT_COMPLETED));
+    assertNull(shadow.getNextStartedService());
+    assertNull(shadow.getNextStartedActivity());
+    for (boolean back : new boolean[] {false, true}) {
+      try (var page = Robolectric.buildActivity(MainActivity.class).setup().visible()) {
+        MainActivity activity = page.get();
+        Dialog dialog = notice();
+        assertNull(activity.findViewById(R.id.open_settings));
+        assertNull(Shadows.shadowOf(activity).getLastRequestedPermission());
+        if (back) dialog.cancel();
+        else dialog.findViewById(R.id.notice_exit).performClick();
+        waitFor(activity::isFinishing);
+        assertFalse(EntryActivity.accepted(app));
+        assertNull(shadow.getNextStartedService());
+        assertEquals(0, album.albumQueries.get());
+      }
+    }
+  }
+
+  @Test
+  public void firstUseFullTextIsOptionalAndOnlyAgreementStartsHome() throws Exception {
+    firstUse();
+    ShadowSettings.setCanDrawOverlays(true);
+    try (var page = Robolectric.buildActivity(MainActivity.class).setup().visible()) {
+      Dialog dialog = notice();
+      dialog.findViewById(R.id.notice_details).performClick();
+      Intent target = Shadows.shadowOf(page.get()).getNextStartedActivity();
+      assertEquals(InfoActivity.class.getName(), target.getComponent().getClassName());
+      page.pause().stop();
+      try (var details = Robolectric.buildActivity(InfoActivity.class, target).setup().visible()) {
+        InfoActivity a = details.get();
+        assertEquals("免责声明", a.getTitle());
+        assertNotNull(find(a.findViewById(android.R.id.content), TextView.class, "用户内容与行为"));
+        a.findViewById(R.id.info_back).performClick();
+        assertTrue(a.isFinishing());
+      }
+      page.restart().resume();
+      assertSame(dialog, notice());
+      assertFalse(EntryActivity.accepted(app));
+      assertNull(Shadows.shadowOf((Application) app).getNextStartedService());
+      page.recreate();
+      dialog = notice();
+      assertFalse(EntryActivity.accepted(app));
+      dialog.findViewById(R.id.notice_agree).performClick();
+      waitFor(() -> page.get().findViewById(R.id.open_settings) != null);
+      assertTrue(EntryActivity.accepted(app));
+      assertFalse(dialog.isShowing());
+      takeBubbleStart();
+    }
+    try (var reopened = Robolectric.buildActivity(MainActivity.class).setup().visible()) {
+      assertNotNull(reopened.get().findViewById(R.id.open_settings));
+      takeBubbleStart();
+    }
+  }
+
+  @Test
+  public void firstUseSharedImageSurvivesAgreementAndExitDoesNotImport() throws Exception {
+    firstUse();
+    Uri uri = localPhoto("DCIM/Camera/");
+    try (var share = openPhoto(uri, "com.tencent.mm")) {
+      Dialog d = notice();
+      assertNull(share.get().findViewById(R.id.import_save));
+      assertNull(ReflectionHelpers.getField(share.get(), "image"));
+      d.findViewById(R.id.notice_exit).performClick();
+      waitFor(share.get()::isFinishing);
+      assertFalse(EntryActivity.accepted(app));
+      assertTrue(db.list().isEmpty());
+    }
+    try (var share = openPhoto(uri, "com.tencent.mm")) {
+      notice().findViewById(R.id.notice_agree).performClick();
+      waitFor(() -> share.get().findViewById(R.id.import_save) != null);
+      assertTrue(EntryActivity.accepted(app));
+      assertEquals(uri, Incoming.source(share.get().getIntent()));
+      fillPhoto(share.get());
+      assertTrue(db.list().isEmpty());
+      assertEquals(0, album.moves);
+    }
+  }
+
+  @Test
+  public void firstUseGalleryStillPresentsMoveOrCopyAndLeavesTheOriginalAlone() throws Exception {
+    firstUse();
+    Uri uri = localPhoto("DCIM/Camera/");
+    try (var share = openPhoto(uri, "com.sec.android.gallery3d")) {
+      SaveActivity entry = share.get();
+      notice().findViewById(R.id.notice_agree).performClick();
+      waitFor(() -> share.get().findViewById(R.id.import_save) != null);
+      assertSame(entry, share.get());
+      Dialog choice = importNotice(share.get());
+      assertTrue(choice.findViewById(R.id.import_move).isShown());
+      choice.cancel();
+      waitFor(share.get()::isFinishing);
+      assertTrue(EntryActivity.accepted(app));
+      assertEquals(0, album.moves);
+      assertArrayEquals(png, Files.readAllBytes(album.file(1).toPath()));
+    }
+  }
+
   private Intent openInfo(Activity parent, int id) throws Exception {
     View link = parent.findViewById(id);
     assertTrue(link.isShown());
@@ -3698,6 +3818,19 @@ public class PocketTest {
   }
 
   private void verifyInfoPages(String name, String about, String disclaimer) throws Exception {
+    firstUse();
+    try (var home = Robolectric.buildActivity(MainActivity.class).setup().visible()) {
+      Dialog dialog = notice();
+      View content = dialog.getWindow().getDecorView();
+      assertNotNull(find(content, TextView.class, disclaimer));
+      assertNotNull(find(content, TextView.class, app.getString(R.string.notice_summary)));
+      assertTrue(
+          bounds(dialog.findViewById(R.id.notice_exit)).right
+              <= bounds(dialog.findViewById(R.id.notice_agree)).left);
+      assertTrue(bounds(dialog.findViewById(R.id.notice_agree)).bottom <= bounds(content).bottom);
+      screenshot(content, "notice-" + name);
+    }
+    EntryActivity.accept(app);
     Intent openAbout, openNotice;
     try (var settings = Robolectric.buildActivity(SettingsActivity.class).setup().visible()) {
       SettingsActivity a = settings.get();
@@ -3750,6 +3883,7 @@ public class PocketTest {
       for (int text :
           new int[] {
             R.string.notice_images_body,
+            R.string.notice_use_body,
             R.string.notice_storage_body,
             R.string.notice_data_body,
             R.string.notice_send_body,

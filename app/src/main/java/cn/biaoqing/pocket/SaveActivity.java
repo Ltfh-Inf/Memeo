@@ -17,7 +17,7 @@ import android.widget.*;
 import cn.biaoqing.pocket.PhotoImport.Policy;
 import java.util.*;
 
-public final class SaveActivity extends Screen {
+public final class SaveActivity extends EntryActivity {
   private Incoming image;
   private Sticker editing;
   private TextView save, status, requirement, delete;
@@ -44,8 +44,7 @@ public final class SaveActivity extends Screen {
   }
 
   @Override
-  protected void onCreate(Bundle state) {
-    super.onCreate(state);
+  void createContent(Bundle state) {
     Intent intent = getIntent();
     boolean edit = "cn.biaoqing.pocket.EDIT".equals(intent.getAction());
     Uri source;

@@ -20,6 +20,7 @@ public class LegacyLanguageTest {
   @Test
   public void legacySelectionRecreatesPagesAndRefreshesTheRunningOverlay() throws Exception {
     Pocket app = Pocket.get(RuntimeEnvironment.getApplication());
+    EntryActivity.accept(app);
     // Android grants AndroidX's merged signature permission at install time.
     Shadows.shadowOf((Application) app)
         .grantPermissions(app.getPackageName() + ".DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION");

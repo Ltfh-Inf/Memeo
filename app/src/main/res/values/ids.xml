@@ -33,4 +33,7 @@
     <item type="id" name="info_third_party" />
     <item type="id" name="info_scroll" />
     <item type="id" name="info_text" />
+    <item type="id" name="notice_details" />
+    <item type="id" name="notice_exit" />
+    <item type="id" name="notice_agree" />
 </resources>

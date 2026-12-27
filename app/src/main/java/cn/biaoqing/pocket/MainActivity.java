@@ -17,7 +17,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Objects;
 
-public final class MainActivity extends Screen {
+public final class MainActivity extends EntryActivity {
   private static final int PHOTO = 20, IMPORT_PHOTO = 21;
   private SearchPanel gallery;
   private final LinkedHashMap<Uri, Sticker> checked = new LinkedHashMap<>();
@@ -29,8 +29,7 @@ public final class MainActivity extends Screen {
   private final Runnable update = this::status;
 
   @Override
-  protected void onCreate(Bundle saved) {
-    super.onCreate(saved);
+  void createContent(Bundle saved) {
     askingOverlay = saved != null && saved.getBoolean("asking");
     LinearLayout root = ui.box(true);
     header = ui.box(false);
@@ -185,13 +184,12 @@ public final class MainActivity extends Screen {
   @Override
   protected void onSaveInstanceState(Bundle out) {
     out.putBoolean("asking", askingOverlay);
-    out.putString("q", gallery.query.getText().toString());
+    if (gallery != null) out.putString("q", gallery.query.getText().toString());
     super.onSaveInstanceState(out);
   }
 
   @Override
-  protected void onStart() {
-    super.onStart();
+  void startContent() {
     pocket.changes.add(update);
     // Returning from the permission screen is handled once in onResume.
     if (!askingOverlay) BubbleService.startIfAllowed(this);
@@ -204,8 +202,7 @@ public final class MainActivity extends Screen {
   }
 
   @Override
-  protected void onResume() {
-    super.onResume();
+  void resumeContent() {
     if (askingOverlay) {
       askingOverlay = false;
       if (Settings.canDrawOverlays(this)) startFromButton();

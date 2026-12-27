@@ -37,7 +37,7 @@ public final class BubbleService extends Service {
   private boolean imeVisible;
 
   static boolean startIfAllowed(Context context) {
-    if (!Settings.canDrawOverlays(context)) return false;
+    if (!EntryActivity.accepted(context) || !Settings.canDrawOverlays(context)) return false;
     if (running) return true;
     try {
       return context.startForegroundService(new Intent(context, BubbleService.class)) != null;
@@ -78,7 +78,7 @@ public final class BubbleService extends Service {
     wm = getSystemService(WindowManager.class);
     ui = new Ui(AppLanguage.localized(this));
     languageTag = ui.c.getResources().getConfiguration().getLocales().toLanguageTags();
-    if (!showNotification()) {
+    if (!EntryActivity.accepted(this) || !showNotification()) {
       stopSelf();
       return;
     }
