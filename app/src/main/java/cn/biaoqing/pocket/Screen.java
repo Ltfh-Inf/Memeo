@@ -268,4 +268,13 @@ abstract class Screen extends Activity {
       else ui.toast(getString(R.string.album_permission));
     }
   }
+
+  final void instructions() {
+    new AlertDialog.Builder(this)
+        .setTitle(R.string.app_name)
+        .setMessage(
+            getString(R.string.help_text, getString(R.string.save_to_app), StickerGrid.PAGE_SIZE))
+        .setPositiveButton(getString(R.string.got_it), null)
+        .show();
+  }
 }

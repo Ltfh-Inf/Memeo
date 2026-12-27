@@ -3684,4 +3684,151 @@ public class PocketTest {
       assertEquals(1, db.list().size());
     }
   }
+
+  private Intent openInfo(Activity parent, int id) throws Exception {
+    View link = parent.findViewById(id);
+    assertTrue(link.isShown());
+    assertTrue(link.performClick());
+    Intent intent = Shadows.shadowOf(parent).getNextStartedActivity();
+    assertNotNull(intent);
+    assertEquals(InfoActivity.class.getName(), intent.getComponent().getClassName());
+    assertFalse(app.getPackageManager().getActivityInfo(intent.getComponent(), 0).exported);
+    assertNull(intent.getData());
+    return intent;
+  }
+
+  private void verifyInfoPages(String name, String about, String disclaimer) throws Exception {
+    Intent openAbout, openNotice;
+    try (var settings = Robolectric.buildActivity(SettingsActivity.class).setup().visible()) {
+      SettingsActivity a = settings.get();
+      View content = a.findViewById(android.R.id.content);
+      waitFor(() -> content.getWidth() > 0 && a.findViewById(R.id.info_about).getWidth() > 0);
+      assertEquals(
+          disclaimer, ((TextView) a.findViewById(R.id.info_disclaimer)).getText().toString());
+      assertEquals(about, ((TextView) a.findViewById(R.id.info_about)).getText().toString());
+      assertTrue(
+          bounds(a.findViewById(R.id.info_disclaimer)).bottom
+              <= bounds(a.findViewById(R.id.info_about)).top);
+      if (name.equals("zh")) screenshot(content, "settings-info");
+      openAbout = openInfo(a, R.id.info_about);
+      openNotice = openInfo(a, R.id.info_disclaimer);
+    }
+    Intent project, third;
+    try (var page = Robolectric.buildActivity(InfoActivity.class, openAbout).setup().visible()) {
+      InfoActivity a = page.get();
+      View content = a.findViewById(android.R.id.content);
+      waitFor(() -> content.getWidth() > 0 && a.findViewById(R.id.info_help).getWidth() > 0);
+      assertEquals(about, a.getTitle());
+      assertNotNull(find(content, TextView.class, "Memeo"));
+      assertNotNull(find(content, TextView.class, "Ltfh-Inf"));
+      assertNotNull(
+          find(
+              content,
+              TextView.class,
+              a.getString(R.string.version_label, BuildConfig.VERSION_NAME)));
+      assertNotNull(find(content, TextView.class, a.getString(R.string.about_intro)));
+      screenshot(content, "about-" + name);
+      a.findViewById(R.id.info_help).performClick();
+      AlertDialog dialog = ShadowAlertDialog.getLatestAlertDialog();
+      assertTrue(dialog.isShowing());
+      assertEquals(
+          a.getString(R.string.help_text, a.getString(R.string.save_to_app), StickerGrid.PAGE_SIZE),
+          ((TextView) dialog.findViewById(android.R.id.message)).getText().toString());
+      dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+      waitFor(() -> !dialog.isShowing());
+      assertFalse(a.isFinishing());
+      project = openInfo(a, R.id.info_license);
+      third = openInfo(a, R.id.info_third_party);
+      a.findViewById(R.id.info_back).performClick();
+      assertTrue(a.isFinishing());
+    }
+    try (var page = Robolectric.buildActivity(InfoActivity.class, openNotice).setup().visible()) {
+      InfoActivity a = page.get();
+      View content = a.findViewById(android.R.id.content);
+      waitFor(() -> content.getWidth() > 0 && a.findViewById(R.id.info_license).getWidth() > 0);
+      assertEquals(disclaimer, a.getTitle());
+      for (int text :
+          new int[] {
+            R.string.notice_images_body,
+            R.string.notice_storage_body,
+            R.string.notice_data_body,
+            R.string.notice_send_body,
+            R.string.notice_warranty_body
+          }) {
+        TextView paragraph = find(content, TextView.class, a.getString(text));
+        assertNotNull(paragraph);
+        assertTrue(paragraph.getLineCount() > 0);
+        assertEquals(0, paragraph.getLayout().getEllipsisCount(paragraph.getLineCount() - 1));
+      }
+      screenshot(content, "disclaimer-" + name);
+      ScrollView scroll = a.findViewById(R.id.info_scroll);
+      scroll.scrollTo(0, scroll.getChildAt(0).getHeight());
+      assertTrue(bounds(a.findViewById(R.id.info_license)).bottom <= bounds(scroll).bottom);
+      Intent noticeProject = openInfo(a, R.id.info_license);
+      assertEquals(
+          project.getExtras().getString("cn.biaoqing.pocket.info.PAGE"),
+          noticeProject.getExtras().getString("cn.biaoqing.pocket.info.PAGE"));
+      a.findViewById(R.id.info_back).performClick();
+      assertTrue(a.isFinishing());
+    }
+    if (name.equals("zh")) {
+      for (Intent intent : new Intent[] {project, third}) {
+        try (var page = Robolectric.buildActivity(InfoActivity.class, intent).setup().visible()) {
+          InfoActivity a = page.get();
+          TextView text = a.findViewById(R.id.info_text);
+          waitFor(() -> text.getHeight() > 0);
+          ScrollView scroll = a.findViewById(R.id.info_scroll);
+          assertTrue(scroll.canScrollVertically(1));
+          assertTrue(text.isTextSelectable());
+          String license = text.getText().toString();
+          if (intent == project) {
+            byte[] source = Files.readAllBytes(new File("../LICENSE").toPath());
+            assertArrayEquals(
+                source,
+                Files.readAllBytes(new File("src/main/res/raw/memeo_license.txt").toPath()));
+            String original = new String(source, java.nio.charset.StandardCharsets.UTF_8).trim();
+            assertEquals(original.replaceAll("\\s+", " "), license.replaceAll("\\s+", " "));
+            assertTrue(license.contains("\n(i)"));
+            assertTrue(license.contains("\n(ii)"));
+            screenshot(a.findViewById(android.R.id.content), "project-license");
+          } else {
+            assertTrue(license.contains("Apache License"));
+            assertTrue(license.endsWith("END OF TERMS AND CONDITIONS"));
+            assertNotNull(find(scroll, TextView.class, "AndroidX"));
+            assertNotNull(find(scroll, TextView.class, "JetBrains"));
+            assertNotNull(find(scroll, TextView.class, "Google Guava"));
+            screenshot(a.findViewById(android.R.id.content), "third-party");
+          }
+          scroll.scrollTo(0, scroll.getChildAt(0).getHeight());
+          assertFalse(scroll.canScrollVertically(1));
+          a.findViewById(R.id.info_back).performClick();
+          assertTrue(a.isFinishing());
+        }
+      }
+    }
+    assertTrue(db.list().isEmpty());
+  }
+
+  @Test
+  public void infoChinese() throws Exception {
+    verifyInfoPages("zh", "关于", "免责声明");
+  }
+
+  @Test
+  @Config(qualifiers = "zh-rTW-w393dp-h850dp-xhdpi")
+  public void infoTraditional() throws Exception {
+    verifyInfoPages("hant", "關於", "免責聲明");
+  }
+
+  @Test
+  @Config(qualifiers = "en-rUS-w320dp-h568dp-port-mdpi")
+  public void infoEnglishSmallScreen() throws Exception {
+    verifyInfoPages("en", "About", "Disclaimer");
+  }
+
+  @Test
+  @Config(qualifiers = "ja-rJP-w360dp-h720dp-xhdpi")
+  public void infoJapanese() throws Exception {
+    verifyInfoPages("ja", "このアプリについて", "免責事項");
+  }
 }

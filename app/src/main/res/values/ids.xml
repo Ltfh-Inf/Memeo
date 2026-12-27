@@ -25,4 +25,12 @@
     <item type="id" name="language_hant" />
     <item type="id" name="language_en" />
     <item type="id" name="language_ja" />
+    <item type="id" name="info_about" />
+    <item type="id" name="info_disclaimer" />
+    <item type="id" name="info_back" />
+    <item type="id" name="info_help" />
+    <item type="id" name="info_license" />
+    <item type="id" name="info_third_party" />
+    <item type="id" name="info_scroll" />
+    <item type="id" name="info_text" />
 </resources>

@@ -28,13 +28,7 @@ public final class SettingsActivity extends Screen {
   protected void onCreate(Bundle state) {
     super.onCreate(state);
     LinearLayout root = ui.box(true);
-    LinearLayout header = ui.box(false);
-    ImageButton back = ui.iconButton(R.drawable.ic_back, R.string.back, v -> finish());
-    back.setId(R.id.settings_back);
-    header.addView(back, ui.dp(44), ui.dp(44));
-    ui.gap(header, 14);
-    ui.fill(header, ui.text(getString(R.string.settings), 22, INK, true), ui.dp(50));
-    root.addView(header);
+    root.addView(ui.pageHeading(this, R.string.settings, R.id.settings_back));
 
     LinearLayout content = ui.box(true);
     content.setGravity(Gravity.CENTER_HORIZONTAL);
@@ -43,6 +37,21 @@ public final class SettingsActivity extends Screen {
     ui.gap(content, 10);
     language = addRow(content, R.string.language, R.id.language_dropdown);
     showCurrent();
+    ui.gap(content, 22);
+    LinearLayout links = ui.navGroup();
+    ui.navLink(
+        links,
+        R.id.info_disclaimer,
+        R.string.disclaimer,
+        R.drawable.ic_info_law,
+        () -> InfoActivity.open(this, InfoActivity.Page.DISCLAIMER));
+    ui.navLink(
+        links,
+        R.id.info_about,
+        R.string.about,
+        R.drawable.ic_info_about,
+        () -> InfoActivity.open(this, InfoActivity.Page.ABOUT));
+    ui.block(content, links, WRAP_CONTENT);
     ui.weight(content, new Space(this));
     ui.gap(content, 32);
     content.addView(ui.logo(R.drawable.ic_meme_cat), ui.dp(48), ui.dp(48));

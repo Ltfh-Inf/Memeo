@@ -11,8 +11,8 @@ android {
         applicationId 'cn.biaoqing.pocket'
         minSdk 26
         targetSdk 35
-        versionCode 40
-        versionName '0.2.37'
+        versionCode 41
+        versionName '0.2.38'
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17

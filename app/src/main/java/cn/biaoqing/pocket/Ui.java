@@ -170,4 +170,43 @@ final class Ui {
     v.setEllipsize(TextUtils.TruncateAt.END);
     return v;
   }
+
+  LinearLayout navGroup() {
+    LinearLayout links = box(true);
+    links.setBackground(round(WHITE, 20));
+    links.setClipToOutline(true);
+    return links;
+  }
+
+  void navLink(LinearLayout links, int id, int label, int icon, Runnable open) {
+    if (links.getChildCount() > 0) {
+      View divider = new View(c);
+      divider.setBackgroundColor(SOFT);
+      LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(MATCH_PARENT, dp(1));
+      lp.setMarginStart(dp(54));
+      lp.setMarginEnd(dp(16));
+      links.addView(divider, lp);
+    }
+    TextView row = button(c.getString(label), Color.TRANSPARENT, INK, v -> open.run());
+    row.setId(id);
+    row.setTextSize(16);
+    row.setMinHeight(dp(62));
+    row.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+    row.setPaddingRelative(dp(18), dp(12), dp(16), dp(12));
+    row.setCompoundDrawablePadding(dp(14));
+    row.setCompoundDrawablesRelativeWithIntrinsicBounds(icon, 0, R.drawable.ic_info_next, 0);
+    block(links, row, WRAP_CONTENT);
+  }
+
+  LinearLayout pageHeading(Activity screen, int title, int backId) {
+    LinearLayout header = box(false);
+    ImageButton back = iconButton(R.drawable.ic_back, R.string.back, v -> screen.finish());
+    back.setId(backId);
+    header.addView(back, dp(44), dp(44));
+    gap(header, 14);
+    TextView text = text(c.getString(title), 22, INK, true);
+    text.setMinHeight(dp(50));
+    fill(header, text, WRAP_CONTENT);
+    return header;
+  }
 }

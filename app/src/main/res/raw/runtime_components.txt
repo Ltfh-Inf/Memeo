@@ -1,0 +1,24 @@
+AndroidX
+annotation-experimental  1.4.0
+annotation-jvm  1.6.0
+core-common  2.2.0
+core-runtime  2.2.0
+collection  1.0.0
+concurrent-futures  1.1.0
+core  1.13.1
+interpolator  1.0.0
+lifecycle-common  2.6.2
+lifecycle-runtime  2.6.2
+profileinstaller  1.3.0
+startup-runtime  1.1.1
+tracing  1.0.0
+versionedparcelable  1.1.1
+
+JetBrains
+annotations  13.0
+kotlin-stdlib  2.2.10
+kotlinx-coroutines-android  1.6.4
+kotlinx-coroutines-core-jvm  1.6.4
+
+Google Guava
+listenablefuture  1.0

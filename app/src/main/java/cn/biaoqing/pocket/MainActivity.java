@@ -297,13 +297,4 @@ public final class MainActivity extends Screen {
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
         IMPORT_PHOTO);
   }
-
-  private void instructions() {
-    new AlertDialog.Builder(this)
-        .setTitle(R.string.app_name)
-        .setMessage(
-            getString(R.string.help_text, getString(R.string.save_to_app), StickerGrid.PAGE_SIZE))
-        .setPositiveButton(getString(R.string.got_it), null)
-        .show();
-  }
 }
