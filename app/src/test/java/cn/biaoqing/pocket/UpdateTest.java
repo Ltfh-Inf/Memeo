@@ -1,0 +1,561 @@
+package cn.biaoqing.pocket;
+
+import static org.junit.Assert.*;
+
+import android.app.*;
+import android.content.*;
+import android.content.pm.*;
+import android.graphics.*;
+import android.os.*;
+import android.provider.Settings;
+import android.view.*;
+import android.widget.*;
+import java.io.*;
+import java.net.URL;
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.*;
+import java.util.function.*;
+import org.json.*;
+import org.junit.*;
+import org.junit.runner.RunWith;
+import org.robolectric.*;
+import org.robolectric.android.controller.ActivityController;
+import org.robolectric.annotation.*;
+import org.robolectric.shadows.ShadowDialog;
+import org.robolectric.shadows.ShadowToast;
+import org.robolectric.util.ReflectionHelpers;
+
+@RunWith(RobolectricTestRunner.class)
+@Config(sdk = 35, qualifiers = "zh-rCN-w393dp-h850dp-xhdpi")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+public class UpdateTest {
+  private Pocket app;
+  private static final String HASH =
+      "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+  private static final String PREVIEW =
+      "<!-- memeo:changelog:begin -->\n"
+          + "### 更新内容\n"
+          + "- **搜索**　优化多个关键词的匹配顺序。\n"
+          + "- **预览**　改善动图预览的流畅度。\n"
+          + "- 修复部分机型的悬浮球显示问题。\n"
+          + "<!-- memeo:changelog:end -->\n"
+          + "### 📥 Download · 下载\n"
+          + "| OS | APK |\n"
+          + "<details>\n"
+          + "<summary>English release notes</summary>\n\n"
+          + "- Improve keyword search.\n"
+          + "- Smooth out GIF previews.\n"
+          + "- Fix the floating bubble on some devices.\n"
+          + "</details>\n"
+          + "<details><summary>SHA-256</summary>hidden</details>";
+  private static final String NEXT = nextVersion();
+
+  private static String nextVersion() {
+    String current = BuildConfig.VERSION_NAME;
+    int start = current.lastIndexOf('.') + 1;
+    return current.substring(0, start) + (Integer.parseInt(current.substring(start)) + 1);
+  }
+
+  @Before
+  public void init() {
+    app = Pocket.get(RuntimeEnvironment.getApplication());
+  }
+
+  @After
+  public void close() {
+    app.reads.shutdownNow();
+    app.writes.shutdownNow();
+    app.images.shutdownNow();
+    app.catalog.close();
+  }
+
+  private JSONObject metadata(String version, String body, long size) throws JSONException {
+    String filename = "Memeo-" + version + ".apk";
+    JSONObject asset =
+        new JSONObject()
+            .put("name", filename)
+            .put("state", "uploaded")
+            .put(
+                "browser_download_url",
+                MemeoRelease.SITE + "/download/v" + version + "/" + filename)
+            .put("size", size)
+            .put("digest", "sha256:" + HASH);
+    return new JSONObject()
+        .put("draft", false)
+        .put("prerelease", false)
+        .put("tag_name", "v" + version)
+        .put("body", body)
+        .put("assets", new JSONArray().put(asset));
+  }
+
+  private MemeoRelease release(String version, String text, long size) throws JSONException {
+    return MemeoRelease.parse(metadata(version, text, size).toString());
+  }
+
+  @Test
+  public void versionsAndReleaseValidation() throws Exception {
+    assertTrue(MemeoRelease.compare("v0.2.10", "0.2.9") > 0);
+    assertTrue(MemeoRelease.compare("0.10.0", "0.9.99") > 0);
+    assertEquals(0, MemeoRelease.compare("v0.2.40", "0.2.40"));
+    assertTrue(MemeoRelease.compare("0.2.39", "0.2.40") < 0);
+    for (String tag : new String[] {"1.0", "1.0.0-rc.1", "v2.3.4/other", "1.2.1234567890", "1..2"})
+      assertThrows(JSONException.class, () -> MemeoRelease.compare(tag, "0.2.40"));
+    for (String field : new String[] {"draft", "prerelease"})
+      assertThrows(
+          JSONException.class,
+          () -> MemeoRelease.parse(metadata(NEXT, "", 3).put(field, true).toString()));
+    assertThrows(JSONException.class, () -> MemeoRelease.parse("{}"));
+  }
+
+  @Test
+  public void malformedAssetKeepsOnlyTheCanonicalWebPage() throws Exception {
+    for (String field : new String[] {"name", "size", "digest", "state", "browser_download_url"}) {
+      JSONObject json = metadata(NEXT, "", 3);
+      json.getJSONArray("assets").getJSONObject(0).put(field, "https://example.org/bad");
+      json.put("html_url", "https://example.org/bad");
+      MemeoRelease result = MemeoRelease.parse(json.toString());
+      assertNull(result.sha256);
+      assertEquals("https://github.com/Ltfh-Inf/Memeo/releases/tag/v" + NEXT, result.page);
+    }
+    assertNull(release(NEXT, "", 129L * 1024 * 1024).sha256);
+    assertTrue(UpdateClient.allowed(new URL("https://release-assets.githubusercontent.com/file")));
+    for (String bad :
+        new String[] {
+          "http://github.com/test",
+          "https://github.com.evil.example/test",
+          "https://evil.example@github.com/test",
+          "https://github.com:44/test"
+        }) assertFalse(UpdateClient.allowed(new URL(bad)));
+  }
+
+  @Test
+  public void multilingualNotesHaveNoDownloadTableOrMarkup() throws Exception {
+    MemeoRelease r = release(NEXT, PREVIEW, 3);
+    String cn = r.notes(Locale.CHINA), en = r.notes(Locale.ENGLISH);
+    assertTrue(cn.contains("关键词"));
+    assertFalse(
+        cn.contains("<!--")
+            || cn.contains("**")
+            || cn.contains("Download")
+            || cn.contains("hidden"));
+    assertTrue(en.startsWith("• Improve"));
+    assertFalse(en.contains("hidden"));
+    assertEquals(en, r.notes(Locale.JAPAN));
+    assertEquals(
+        "修正済み",
+        release(NEXT, PREVIEW + "<details><summary>日本語</summary>修正済み</details>", 3)
+            .notes(Locale.JAPAN));
+    assertEquals("", release(NEXT, "", 3).notes(Locale.CHINA));
+  }
+
+  @Test
+  public void transferChecksByteCountDigestAndCancellation() throws Exception {
+    UpdateClient task = new UpdateClient(app);
+    MemeoRelease r = release(NEXT, "", 3);
+    AtomicLong bytes = new AtomicLong();
+    ByteArrayOutputStream out = new ByteArrayOutputStream();
+    task.transfer(new ByteArrayInputStream("abc".getBytes()), out, r, bytes::set);
+    assertEquals("abc", out.toString());
+    assertEquals(3, bytes.get());
+    for (String bad : new String[] {"ab", "abcd", "def"})
+      assertThrows(
+          UpdateClient.InvalidApk.class,
+          () -> task.transfer(new ByteArrayInputStream(bad.getBytes()), null, r, bytes::set));
+    task.cancel();
+    assertThrows(
+        InterruptedIOException.class,
+        () -> task.transfer(new ByteArrayInputStream("abc".getBytes()), null, r, bytes::set));
+  }
+
+  private PackageInfo info(String name, int version, int key) {
+    PackageInfo p = new PackageInfo();
+    p.packageName = name;
+    p.versionName = NEXT;
+    p.versionCode = version;
+    p.signatures = new Signature[] {new Signature(new byte[] {(byte) key})};
+    if (Build.VERSION.SDK_INT >= 28) {
+      p.signingInfo = new SigningInfo();
+      Shadows.shadowOf(p.signingInfo).setSignatures(p.signatures);
+    }
+    return p;
+  }
+
+  @Test
+  public void candidateMustUpgradeTheSameAppAndSigner() throws Exception {
+    UpdateClient task = new UpdateClient(app);
+    File apk = new File(app.getCacheDir(), "candidate.apk");
+    String pkg = app.getPackageName();
+    var pm = Shadows.shadowOf(app.getPackageManager());
+    PackageInfo current = pm.getInternalMutablePackageInfo(pkg);
+    PackageInfo orig = info(pkg, 43, 1);
+    current.signatures = orig.signatures;
+    current.versionCode = 43;
+    if (Build.VERSION.SDK_INT >= 28) current.signingInfo = orig.signingInfo;
+    MemeoRelease target = release(NEXT, "", 3);
+    for (PackageInfo bad :
+        new PackageInfo[] {
+          info("other.package", 44, 1), info(pkg, 43, 1), info(pkg, 42, 1), info(pkg, 44, 2)
+        }) {
+      pm.setPackageArchiveInfo(apk.getAbsolutePath(), bad);
+      assertThrows(UpdateClient.InvalidApk.class, () -> task.verify(apk, target));
+    }
+    pm.setPackageArchiveInfo(apk.getAbsolutePath(), info(pkg, 44, 1));
+    assertThrows(UpdateClient.InvalidApk.class, () -> task.verify(apk, release("9.9.9", "", 3)));
+    task.verify(apk, target);
+    assertFalse(UpdateClient.sameSigners(null, orig.signatures));
+  }
+
+  @Test
+  @Config(sdk = 26)
+  public void oreoUsesLegacySignatures() throws Exception {
+    candidateMustUpgradeTheSameAppAndSigner();
+  }
+
+  private ActivityController<InfoActivity> about() {
+    return Robolectric.buildActivity(InfoActivity.class).setup().visible();
+  }
+
+  private static void waitFor(BooleanSupplier condition) throws Exception {
+    for (int i = 0; i < 140; i++) {
+      Shadows.shadowOf(Looper.getMainLooper()).idleFor(45, TimeUnit.MILLISECONDS);
+      if (condition.getAsBoolean()) return;
+      Thread.sleep(15);
+    }
+    fail("Timed out");
+  }
+
+  private static Dialog dialog(int id) throws Exception {
+    waitFor(
+        () -> {
+          Dialog d = ShadowDialog.getLatestDialog();
+          return d != null
+              && d.isShowing()
+              && d.findViewById(id) != null
+              && d.findViewById(id).getWidth() > 0;
+        });
+    return ShadowDialog.getLatestDialog();
+  }
+
+  private static void screenshot(View view, String name) throws Exception {
+    Bitmap b = Bitmap.createBitmap(view.getWidth(), view.getHeight(), Bitmap.Config.ARGB_8888);
+    view.draw(new Canvas(b));
+    File file = new File("build/screens/update-" + name + ".png");
+    file.getParentFile().mkdirs();
+    try (OutputStream out = new FileOutputStream(file)) {
+      assertTrue(b.compress(Bitmap.CompressFormat.PNG, 100, out));
+    }
+  }
+
+  private UpdateSession configure(InfoActivity a, Supplier<UpdateClient> factory) {
+    UpdateSession session = ReflectionHelpers.getField(a, "updates");
+    ReflectionHelpers.setField(session, "clientFactory", factory);
+    return session;
+  }
+
+  private class Fixture extends UpdateClient {
+    final MemeoRelease target;
+
+    Fixture(MemeoRelease target) {
+      super(app);
+      this.target = target;
+    }
+
+    @Override
+    MemeoRelease latest() throws IOException {
+      if (target == null) throw new IOException();
+      return target;
+    }
+
+    @Override
+    File download(MemeoRelease release, LongConsumer progress) throws IOException {
+      throw new AssertionError("Unexpected download");
+    }
+  }
+
+  private Dialog open(InfoActivity a, Fixture fixture) throws Exception {
+    configure(a, () -> fixture);
+    a.findViewById(R.id.info_update).performClick();
+    return dialog(R.id.update_web);
+  }
+
+  @Test
+  public void latestAndOlderAreNotUpdates() throws Exception {
+    for (String v : new String[] {BuildConfig.VERSION_NAME, "0.2.39"}) {
+      try (var page = about()) {
+        InfoActivity a = page.get();
+        Fixture source = new Fixture(release(v, "", 3));
+        UpdateSession session = configure(a, () -> source);
+        assertEquals(UpdateSession.State.IDLE, session.state);
+        a.findViewById(R.id.info_update).performClick();
+        waitFor(() -> session.state == UpdateSession.State.IDLE);
+        assertEquals(a.getString(R.string.update_current), ShadowToast.getTextOfLatestToast());
+        assertNull(Shadows.shadowOf(a).getNextStartedActivity());
+      }
+    }
+  }
+
+  private void preview(String lang, String content) throws Exception {
+    try (var page = about()) {
+      InfoActivity a = page.get();
+      Dialog d = open(a, new Fixture(release(NEXT, content, 1765795)));
+      View view = d.getWindow().getDecorView();
+      View now = d.findViewById(R.id.update_now);
+      assertTrue(now.isShown());
+      assertTrue(d.findViewById(R.id.update_notes).getHeight() > 0);
+      assertTrue(d.findViewById(R.id.update_scroll).getHeight() > 0);
+      int[] loc = new int[2];
+      d.findViewById(R.id.update_cancel).getLocationInWindow(loc);
+      assertTrue(loc[1] + d.findViewById(R.id.update_cancel).getHeight() <= view.getHeight());
+      screenshot(view, lang);
+      assertNull(Shadows.shadowOf(a).getNextStartedActivity());
+      d.findViewById(R.id.update_web).performClick();
+      Intent link = Shadows.shadowOf(a).getNextStartedActivity();
+      assertEquals(Intent.ACTION_VIEW, link.getAction());
+      assertEquals(MemeoRelease.SITE + "/tag/v" + NEXT, link.getDataString());
+      assertFalse(d.isShowing());
+    }
+  }
+
+  @Test
+  public void webOpensSelectedVersion() throws Exception {
+    preview("zh", PREVIEW);
+  }
+
+  @Test
+  @Config(qualifiers = "en-rUS-w320dp-h568dp-port-mdpi")
+  public void narrowEnglish() throws Exception {
+    preview("en", PREVIEW);
+  }
+
+  @Test
+  @Config(qualifiers = "zh-rTW-w393dp-h850dp-xhdpi")
+  public void traditionalChinese() throws Exception {
+    preview("hant", PREVIEW);
+  }
+
+  @Test
+  @Config(qualifiers = "ja-rJP-w360dp-h720dp-xhdpi")
+  public void japanese() throws Exception {
+    preview("ja", PREVIEW + "<details><summary>日本語</summary>検索とプレビューの改善</details>");
+  }
+
+  @Test
+  @Config(qualifiers = "zh-rCN-w700dp-h320dp-land-mdpi")
+  public void smallLandscape() throws Exception {
+    preview("landscape", PREVIEW);
+  }
+
+  @Test
+  public void longNotesScrollAndSurviveRotation() throws Exception {
+    try (var page = about()) {
+      StringBuilder notes = new StringBuilder();
+      for (int i = 0; i < 100; i++) notes.append("- 修复部分机型上的显示问题。\n");
+      Dialog d = open(page.get(), new Fixture(release(NEXT, notes.toString(), 3)));
+      assertTrue(d.findViewById(R.id.update_scroll).canScrollVertically(1));
+      page.recreate();
+      d = dialog(R.id.update_now);
+      assertTrue(d.findViewById(R.id.update_scroll).canScrollVertically(1));
+      d.findViewById(R.id.update_cancel).performClick();
+      assertFalse(d.isShowing());
+    }
+  }
+
+  @Test
+  public void checkErrorsAndMissingAssetHaveSafeFallbacks() throws Exception {
+    try (var page = about()) {
+      InfoActivity a = page.get();
+      Dialog d = open(a, new Fixture(null));
+      assertNotNull(d.findViewById(R.id.update_retry));
+      assertNull(d.findViewById(R.id.update_now));
+      d.findViewById(R.id.update_cancel).performClick();
+      d = open(a, new Fixture(release(NEXT, "", 0)));
+      assertNull(d.findViewById(R.id.update_now));
+      d.findViewById(R.id.update_web).performClick();
+      assertEquals(
+          MemeoRelease.SITE + "/tag/v" + NEXT,
+          Shadows.shadowOf(a).getNextStartedActivity().getDataString());
+    }
+  }
+
+  @Test
+  public void cancelDuringDownloadDiscardsLateResults() throws Exception {
+    CountDownLatch latch = new CountDownLatch(1), done = new CountDownLatch(1);
+    try (var page = about()) {
+      InfoActivity a = page.get();
+      Dialog d =
+          open(
+              a,
+              new Fixture(release(NEXT, PREVIEW, 2097152)) {
+                @Override
+                File download(MemeoRelease release, LongConsumer progress) throws IOException {
+                  progress.accept(1310720);
+                  try {
+                    latch.await(12, TimeUnit.SECONDS);
+                  } catch (InterruptedException e) {
+                    throw new IOException(e);
+                  } finally {
+                    done.countDown();
+                  }
+                  return new File(app.getCacheDir(), "ignored.apk");
+                }
+              });
+      d.findViewById(R.id.update_now).performClick();
+      Dialog progress = dialog(R.id.update_progress);
+      ProgressBar bar = progress.findViewById(R.id.update_progress);
+      waitFor(() -> bar.getProgress() == 62);
+      screenshot(progress.getWindow().getDecorView(), "download");
+      progress.findViewById(R.id.update_cancel).performClick();
+      latch.countDown();
+      assertTrue(done.await(3, TimeUnit.SECONDS));
+      Shadows.shadowOf(Looper.getMainLooper()).idleFor(250, TimeUnit.MILLISECONDS);
+      assertNull(Shadows.shadowOf(a).getNextStartedActivity());
+      assertFalse(progress.isShowing());
+    } finally {
+      latch.countDown();
+    }
+  }
+
+  @Test
+  public void invalidPackageNeverStartsInstaller() throws Exception {
+    try (var page = about()) {
+      InfoActivity a = page.get();
+      Dialog d =
+          open(
+              a,
+              new Fixture(release(NEXT, PREVIEW, 3)) {
+                @Override
+                File download(MemeoRelease release, LongConsumer progress) throws IOException {
+                  throw new InvalidApk();
+                }
+              });
+      d.findViewById(R.id.update_now).performClick();
+      Dialog error = dialog(R.id.update_web);
+      assertTrue(error != d);
+      assertNull(error.findViewById(R.id.update_install));
+      assertNull(Shadows.shadowOf(a).getNextStartedActivity());
+    }
+  }
+
+  @Test
+  public void downloadFailureOffersRetryAndNeverTriggersAnInstall() throws Exception {
+    try (var page = about()) {
+      InfoActivity a = page.get();
+      AtomicInteger starts = new AtomicInteger();
+      Dialog found =
+          open(
+              a,
+              new Fixture(release(NEXT, PREVIEW, 1765795)) {
+                @Override
+                File download(MemeoRelease release, LongConsumer progress) throws IOException {
+                  starts.incrementAndGet();
+                  throw new IOException("offline");
+                }
+              });
+      found.findViewById(R.id.update_now).performClick();
+      Dialog err = dialog(R.id.update_retry);
+      assertEquals(1, starts.get());
+      err.findViewById(R.id.update_retry).performClick();
+      waitFor(() -> starts.get() == 2);
+      dialog(R.id.update_retry).findViewById(R.id.update_web).performClick();
+      assertEquals(
+          MemeoRelease.SITE + "/tag/v" + NEXT,
+          Shadows.shadowOf(a).getNextStartedActivity().getDataString());
+      assertNull(Shadows.shadowOf(a).getNextStartedActivity());
+    }
+  }
+
+  @Test
+  public void checkWhileStoppedWaitsUntilTheAboutPageIsVisible() throws Exception {
+    CountDownLatch allow = new CountDownLatch(1);
+    try (var page = about()) {
+      InfoActivity a = page.get();
+      MemeoRelease r = release(NEXT, PREVIEW, 1765795);
+      AtomicInteger checks = new AtomicInteger();
+      UpdateSession session =
+          configure(
+              a,
+              () ->
+                  new Fixture(r) {
+                    @Override
+                    MemeoRelease latest() throws IOException {
+                      checks.incrementAndGet();
+                      try {
+                        allow.await(6, TimeUnit.SECONDS);
+                      } catch (InterruptedException e) {
+                        throw new IOException(e);
+                      }
+                      return target;
+                    }
+                  });
+      a.findViewById(R.id.info_update).performClick();
+      Dialog busy = dialog(R.id.update_progress);
+      session.check();
+      page.pause().stop();
+      allow.countDown();
+      waitFor(() -> session.state == UpdateSession.State.AVAILABLE);
+      assertSame(busy, ShadowDialog.getLatestDialog());
+      assertEquals(1, checks.get());
+      page.restart().resume();
+      dialog(R.id.update_now).cancel();
+      waitFor(() -> session.state == UpdateSession.State.IDLE);
+    } finally {
+      allow.countDown();
+    }
+  }
+
+  @Test
+  public void permissionReturnInstallsOnlyTheVerifiedReadOnlyApk() throws Exception {
+    var pm = Shadows.shadowOf(app.getPackageManager());
+    pm.setCanRequestPackageInstalls(false);
+    try (var page = about()) {
+      InfoActivity a = page.get();
+      Dialog d =
+          open(
+              a,
+              new Fixture(release(NEXT, PREVIEW, 3)) {
+                @Override
+                File download(MemeoRelease r, LongConsumer progress) throws IOException {
+                  File folder = new File(app.getCacheDir(), "verified-updates");
+                  folder.mkdirs();
+                  File file = new File(folder, r.name);
+                  try (FileOutputStream out = new FileOutputStream(file)) {
+                    out.write("abc".getBytes());
+                  }
+                  return file;
+                }
+              });
+      d.findViewById(R.id.update_now).performClick();
+      Dialog ask = dialog(R.id.update_allow);
+      screenshot(ask.getWindow().getDecorView(), "permission");
+      assertNull(Shadows.shadowOf(a).getNextStartedActivity());
+      ask.findViewById(R.id.update_allow).performClick();
+      Intent settings = Shadows.shadowOf(a).getNextStartedActivity();
+      assertEquals(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, settings.getAction());
+      assertEquals("package:" + app.getPackageName(), settings.getDataString());
+      page.pause().stop().restart().resume();
+      assertNull(Shadows.shadowOf(a).getNextStartedActivity());
+      page.pause().stop();
+      pm.setCanRequestPackageInstalls(true);
+      page.restart().resume();
+      Intent install = Shadows.shadowOf(a).getNextStartedActivity();
+      assertEquals(Intent.ACTION_VIEW, install.getAction());
+      assertEquals("application/vnd.android.package-archive", install.getType());
+      assertEquals("content", install.getData().getScheme());
+      assertEquals(app.getPackageName() + ".updates", install.getData().getAuthority());
+      assertEquals(Intent.FLAG_GRANT_READ_URI_PERMISSION, install.getFlags());
+      try (InputStream in = a.getContentResolver().openInputStream(install.getData())) {
+        assertArrayEquals("abc".getBytes(), in.readAllBytes());
+      }
+      assertThrows(
+          IllegalArgumentException.class,
+          () ->
+              UpdateProvider.getUriForFile(
+                  a,
+                  app.getPackageName() + ".updates",
+                  new File(app.getCacheDir(), "not-an-update.apk")));
+      page.pause().stop().restart().resume();
+      assertNull(Shadows.shadowOf(a).getNextStartedActivity());
+    }
+  }
+}

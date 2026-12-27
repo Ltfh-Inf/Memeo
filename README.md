@@ -7,7 +7,7 @@
 <p align="center"><strong>English</strong>　·　<a href="./README_zh_CN.md">简体中文</a>　·　<a href="./README_zh_TW.md">繁體中文</a>　·　<a href="./README_ja.md">日本語</a></p>
 
 <p align="center">
-  <img src="docs/images/version.svg" alt="v0.2.39">
+  <img src="docs/images/version.svg" alt="v0.2.40">
   <img src="docs/images/android.svg" alt="Android 8.0+">
   <a href="./LICENSE"><img src="docs/images/license.svg" alt="MITNC-1.0"></a>
 </p>
@@ -31,7 +31,7 @@
 
 - **Search with what you remember.** Tag an image `cat` or add a description like “A black cat eating watermelon”. Search by keyword to find the meme.
 - **Stay in the conversation.** Open the floating bubble to see your nine most used memes and frequently used tags. Leave the search field blank to page through your library.
-- **Keep your library local.** Memeo requests no internet permission, reads no chat messages and needs no accessibility service. Tags, descriptions and usage history stay on your device.
+- **Keep your library local.** Organizing, searching and dragging memes works offline. Memeo never reads your chats or requires an accessibility service. It contacts GitHub only when you check for or download an update.
 
 ## Quick start
 
@@ -103,6 +103,8 @@ Untested apps may work if they accept images dragged from other Android apps. Ch
 You choose which images to add and who receives them. Memeo does not supply memes. Respect copyright, privacy and the rules of the app you share to. You are responsible for your actions under applicable law.
 
 Open **Settings → Disclaimer** to review the full notice at any time. **Settings → About** includes help, version details, the project license and third-party notices. Both pages work offline.
+
+**Check for updates** in **Settings → About**. When a newer version is available, choose **Open GitHub** to view its [release page](https://github.com/Ltfh-Inf/Memeo/releases/latest) or **Update now** to download and verify the APK in Memeo. Android asks you to confirm installation. If you use 0.2.39 or earlier, install the first upgrade manually.
 
 ## Build from source
 

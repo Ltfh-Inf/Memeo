@@ -18,6 +18,13 @@ Android 版使用 Java 17、Android SDK 35 和 Gradle 9.3.0，最低支持 API 2
 
 发布版用 `./gradlew :app:assembleRelease`。仓库不包含发布密钥，默认生成未签名的发布包。签名配置见 `app/build.gradle`。请妥善保管密钥，不要提交密码或签名文件。
 
+## GitHub 发布与更新
+
+- 打包前递增 `versionCode`，`versionName` 使用三段数字。用原有发布密钥签名。创建 `vX.Y.Z` 标签并发布正式 Release，上传单个通用包 `Memeo-X.Y.Z.apk`，将其标为 Latest。应用只检查 [GitHub 最新正式版](https://api.github.com/repos/Ltfh-Inf/Memeo/releases/latest)，不读取标签列表或预发布版本。
+- 弹窗显示发布说明的正文，跳过下载表格、校验值和 Markdown 注释。英文、日文和繁体中文说明可选用折叠块，标题分别包含 `English`、`日本語`、`繁體`。正文保留简体中文。没有对应说明时，繁体中文使用正文，日文优先使用英文。
+- `MemeoRelease` 要求同一标签下的标准文件名、下载地址、有效大小（最大 128 MiB）与 GitHub 提供的 SHA-256 摘要。缺少匹配附件时仍可打开发布页。`UpdateClient` 只跟随可信 GitHub 主机的 HTTPS 跳转，核对字节数、摘要、包名、版本名、递增的版本号和当前应用的签名，校验失败不会调起安装器。
+- `UpdateSession` 只响应手动操作。安装仅向系统安装界面临时授予已校验 APK 的读取权限，不要求相册读写权限。调试签名与发布签名不同，不能相互覆盖。此更新方式用于 GitHub 分发版。
+
 ## 功能入口
 
 - AppLanguage 处理语言选择与迁移。Android 13 起与[系统应用语言设置](https://developer.android.com/guide/topics/resources/app-languages)同步，旧版 Android 在本机保存用户的选择。界面文案在 app/src/main/res 下各语言的 strings.xml 中。

@@ -33,8 +33,17 @@ public final class Pocket extends Application {
     catalog = new Catalog(this);
     writes.execute(
         () -> {
+          // Drop this release's cached installer once the upgrade has actually taken effect.
+          java.io.File installed =
+              new java.io.File(
+                  getCacheDir(), "verified-updates/Memeo-" + BuildConfig.VERSION_NAME + ".apk");
+          if (installed.isFile()) installed.delete();
           java.io.File[] files =
-              getCacheDir().listFiles((dir, name) -> name.startsWith("incoming-"));
+              getCacheDir()
+                  .listFiles(
+                      (dir, name) ->
+                          name.startsWith("incoming-")
+                              || (name.startsWith("download-") && name.endsWith(".apk")));
           if (files != null)
             for (java.io.File f : files)
               if (f.lastModified() < System.currentTimeMillis() - 3600000L) f.delete();

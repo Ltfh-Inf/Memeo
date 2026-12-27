@@ -36,4 +36,15 @@
     <item type="id" name="notice_details" />
     <item type="id" name="notice_exit" />
     <item type="id" name="notice_agree" />
+    <item type="id" name="info_update" />
+    <item type="id" name="update_notes" />
+    <item type="id" name="update_progress" />
+    <item type="id" name="update_counter" />
+    <item type="id" name="update_web" />
+    <item type="id" name="update_now" />
+    <item type="id" name="update_cancel" />
+    <item type="id" name="update_scroll" />
+    <item type="id" name="update_retry" />
+    <item type="id" name="update_allow" />
+    <item type="id" name="update_install" />
 </resources>

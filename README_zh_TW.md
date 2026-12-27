@@ -7,7 +7,7 @@
 <p align="center"><a href="./README.md">English</a>　·　<a href="./README_zh_CN.md">简体中文</a>　·　<strong>繁體中文</strong>　·　<a href="./README_ja.md">日本語</a></p>
 
 <p align="center">
-  <img src="docs/images/version.svg" alt="v0.2.39">
+  <img src="docs/images/version.svg" alt="v0.2.40">
   <img src="docs/images/android.svg" alt="Android 8.0+">
   <a href="./LICENSE"><img src="docs/images/license.svg" alt="MITNC-1.0"></a>
 </p>
@@ -31,7 +31,7 @@
 
 - **記得幾個字就能找到。** 為圖片加上標籤 `貓咪`，或是寫段描述「一隻安靜吃瓜的小黑貓」。搜尋關鍵字就能找到表情。
 - **留在目前的對話。** 點開懸浮球就能看到最常用的 9 張表情和常用標籤。搜尋欄留空，翻頁即可瀏覽整個表情庫。
-- **本機管理。** Memeo 不要求網路權限，不讀取聊天內容，也不需要無障礙服務。標籤、描述和使用紀錄都存在本機。
+- **本機管理。** 整理、搜尋及拖放表情皆可離線使用。Memeo 不讀取聊天內容，也不需要無障礙服務。僅在手動檢查或下載更新時才會連線至 GitHub。
 
 ## 快速上手
 
@@ -103,6 +103,8 @@ Memeo 預設跟隨系統語言。若系統偏好的語言都不在支援清單�
 Memeo 不提供貼圖素材。你決定匯入哪些圖片、分享給誰，並依法為自己的行為負責。請尊重他人的著作權、肖像權和隱私權，遵守接收平台的規定。
 
 隨時可在「設定 → 免責聲明」閱讀完整聲明。「設定 → 關於」提供版本資訊、使用說明、專案授權和第三方聲明，均可離線查看。
+
+**檢查更新**　點「設定 → 關於 → 檢查更新」。發現新版後，「前往下載」會開啟對應的 [GitHub 發布頁面](https://github.com/Ltfh-Inf/Memeo/releases/latest)，「立即更新」則會在應用程式內下載並驗證 APK，再由 Android 確認安裝。使用 0.2.39 或更早版本的使用者需先手動更新一次。
 
 ## 從原始碼建置
 

@@ -10,7 +10,7 @@ import android.widget.*;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
 
-/** Internal, offline information pages. Only the page identifier comes from the intent. */
+/** All information pages work offline. Only an explicit update check initiates a request. */
 public final class InfoActivity extends Screen {
   enum Page {
     ABOUT(R.string.about),
@@ -60,6 +60,32 @@ public final class InfoActivity extends Screen {
     ui.root(this, root);
   }
 
+  private UpdateSession updates;
+  private UpdatePrompt prompt;
+
+  @Override
+  public Object onRetainNonConfigurationInstance() {
+    return updates;
+  }
+
+  @Override
+  protected void onResume() {
+    super.onResume();
+    if (prompt != null) prompt.resume();
+  }
+
+  @Override
+  protected void onPause() {
+    if (prompt != null) prompt.pause();
+    super.onPause();
+  }
+
+  @Override
+  protected void onDestroy() {
+    if (prompt != null) prompt.destroy();
+    super.onDestroy();
+  }
+
   private LinearLayout card(LinearLayout parent) {
     LinearLayout block = ui.box(true);
     block.setBackground(ui.round(WHITE, 20));
@@ -103,6 +129,13 @@ public final class InfoActivity extends Screen {
     content.addView(heading);
     ui.gap(content, 10);
     LinearLayout links = ui.navGroup();
+    updates =
+        getLastNonConfigurationInstance() instanceof UpdateSession retained
+            ? retained
+            : new UpdateSession(getApplicationContext());
+    prompt = new UpdatePrompt(this, updates);
+    ui.navLink(
+        links, R.id.info_update, R.string.update_check, R.drawable.ic_info_update, updates::check);
     ui.navLink(links, R.id.info_help, R.string.help, R.drawable.ic_import_ask, this::instructions);
     licenseLink(links);
     ui.navLink(
@@ -136,6 +169,7 @@ public final class InfoActivity extends Screen {
     section(body, R.string.notice_use, R.string.notice_use_body);
     section(body, R.string.notice_storage, R.string.notice_storage_body);
     section(body, R.string.notice_data, R.string.notice_data_body);
+    section(body, R.string.update_check, R.string.update_privacy);
     section(body, R.string.notice_send, R.string.notice_send_body);
     section(body, R.string.notice_warranty, R.string.notice_warranty_body);
     ui.gap(content, 14);
