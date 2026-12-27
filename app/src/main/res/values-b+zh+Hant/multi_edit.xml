@@ -48,7 +48,8 @@
     <string name="multi_pending">待填寫</string>
     <string name="multi_computing">計算中…</string>
     <string name="multi_unchanged">維持不變</string>
-    <string name="multi_skipped">略過</string>
+    <string name="multi_same_tag_values">所選表情的標籤沒有變化。</string>
+    <string name="multi_same_note_values">所選表情的描述沒有變化。</string>
     <string name="multi_skip">將略過 %1$d 張，確保每張表情至少保留標籤或描述其中一項。</string>
     <plurals name="multi_confirm_tags">
         <item quantity="other">覆寫 %1$d 張表情的標籤？</item>

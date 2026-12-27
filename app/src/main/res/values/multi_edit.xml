@@ -50,7 +50,8 @@
     <string name="multi_pending">Awaiting input</string>
     <string name="multi_computing">Calculating…</string>
     <string name="multi_unchanged">Unchanged</string>
-    <string name="multi_skipped">Skipped</string>
+    <string name="multi_same_tag_values">The selected images already have these tags.</string>
+    <string name="multi_same_note_values">The selected descriptions are unchanged.</string>
     <string name="multi_skip">Skipping %1$d. Each image needs a tag or a description.</string>
     <plurals name="multi_confirm_tags">
         <item quantity="one">Overwrite tags on %1$d image?</item>

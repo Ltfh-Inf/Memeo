@@ -24,7 +24,8 @@ final class BatchEdit {
   final Set<String> removing = new LinkedHashSet<>();
   Mode mode;
   String source;
-  int sample, tagOffset;
+  Uri previewUri;
+  int tagOffset;
 
   BatchEdit(Collection<Sticker> items, boolean tags) {
     this.items = new ArrayList<>(items);

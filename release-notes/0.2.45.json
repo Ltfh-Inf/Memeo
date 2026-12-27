@@ -1,0 +1,6 @@
+{
+  "zh-CN": "• 主页「＋」优先打开手机相册。支持多选图片，或从相册批量分享给 Memeo，共用标签和描述。\n• 已收录的原文件单选时直接编辑，批量导入时跳过。内容相同的不同文件可以分别保存。\n• 长按表情进入多选，批量追加、移除、替换或覆盖标签，也可追加、覆盖或清空描述。\n• 修改预览只显示有变化的表情。保存后留在多选界面，可撤销上一次批量编辑。",
+  "zh-TW": "• 首頁「＋」優先開啟手機相簿。支援多選圖片，或從相簿批次分享給 Memeo，共用標籤和描述。\n• 已收錄的原始檔案單選時直接編輯，批次匯入時略過。內容相同的不同檔案可分別儲存。\n• 長按表情進入多選，批次追加、移除、替換或覆寫標籤，也可追加、覆寫或清空描述。\n• 修改預覽只顯示有變化的表情。儲存後留在多選畫面，可復原上一次批次編輯。",
+  "en": "• The + button opens your gallery first. Select multiple images or share them from your gallery to add them with the same tags and description.\n• Select a saved file to edit it. Batch imports skip saved files and keep separate files even if they look identical.\n• Hold a meme to select several. Add, remove, replace or overwrite tags, or append, overwrite or clear descriptions.\n• Preview only the images that will change. After saving, you can undo the last batch edit while still in selection mode.",
+  "ja": "• ホームの「＋」で端末のギャラリーを優先して開きます。複数選択やギャラリーからの共有で、共通のタグと説明を付けてまとめて追加できます。\n• 登録済みのファイルを単独で選ぶと編集画面が開き、一括追加ではスキップされます。内容が同じでも別ファイルなら個別に保存できます。\n• 画像を長押しして複数選択すると、タグの追加・削除・置換・上書きや、説明の追記・上書き・消去ができます。\n• プレビューには変更のある画像だけを表示します。保存後も複数選択モードのままであれば、直前の一括編集を元に戻せます。"
+}

@@ -48,7 +48,8 @@
     <string name="multi_pending">未入力</string>
     <string name="multi_computing">計算中…</string>
     <string name="multi_unchanged">変更なし</string>
-    <string name="multi_skipped">スキップ</string>
+    <string name="multi_same_tag_values">選択した画像のタグに変更はありません。</string>
+    <string name="multi_same_note_values">選択した画像の説明に変更はありません。</string>
     <string name="multi_skip">タグと説明の両方が空になる %1$d 枚はスキップします。</string>
     <plurals name="multi_confirm_tags">
         <item quantity="other">%1$d 枚のタグを上書きしますか？</item>

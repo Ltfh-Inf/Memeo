@@ -436,6 +436,71 @@ public class PocketTest {
   }
 
   @Test
+  public void multiEditPreviewPagesContainOnlyChangesAndKeepTheCurrentImage() throws Exception {
+    try (Incoming file = image()) {
+      db.save(file, "蓝 日常", "保留");
+      db.save(file, "红 日常", "同一句");
+      db.save(file, "日常", "");
+      db.save(file, "红 蓝 日常", "同一句");
+    }
+    try (var controller = Robolectric.buildActivity(MainActivity.class).setup().visible()) {
+      MainActivity home = controller.get();
+      View root = home.findViewById(android.R.id.content);
+      SearchPanel panel = find(root, SearchPanel.class, null);
+      waitFor(() -> allLoaded(panel.grid, 4));
+      beginSelection(panel.grid, 0);
+      home.findViewById(R.id.multi_all).performClick();
+      home.findViewById(R.id.multi_tags).performClick();
+      EditText tags = home.findViewById(R.id.multi_input);
+      TextView page = home.findViewById(R.id.multi_page);
+      TextView before = home.findViewById(R.id.multi_before);
+      View next = home.findViewById(R.id.multi_next);
+      View prev = home.findViewById(R.id.multi_prev);
+      assertFalse(before.isShown());
+      tags.setText("新");
+      for (int i = 0; i < 3; i++) next.performClick();
+      assertEquals("4 / 4", page.getText().toString());
+      assertEquals("蓝  日常", before.getText().toString());
+      tags.setText("红");
+      assertEquals("2 / 2", page.getText().toString());
+      assertEquals("蓝  日常", before.getText().toString());
+      assertFalse(next.isEnabled());
+      prev.performClick();
+      assertEquals("1 / 2", page.getText().toString());
+      assertEquals("日常", before.getText().toString());
+      next.performClick();
+      tags.setText("蓝");
+      assertEquals("1 / 2", page.getText().toString());
+      assertEquals("日常", before.getText().toString());
+      next.performClick();
+      assertEquals("红  日常", before.getText().toString());
+      tags.setText("日常");
+      assertFalse(before.isShown());
+      assertFalse(next.isShown());
+      assertFalse(home.findViewById(R.id.multi_save).isEnabled());
+      assertTrue(home.findViewById(R.id.multi_warning).isShown());
+      home.findViewById(R.id.multi_back).performClick();
+      home.findViewById(R.id.multi_notes).performClick();
+      ((EditText) home.findViewById(R.id.multi_input)).setText("同一句");
+      assertEquals("1 / 2", ((TextView) home.findViewById(R.id.multi_page)).getText().toString());
+      assertEquals("无描述", ((TextView) home.findViewById(R.id.multi_before)).getText().toString());
+      home.findViewById(R.id.multi_next).performClick();
+      assertEquals("保留", ((TextView) home.findViewById(R.id.multi_before)).getText().toString());
+      home.findViewById(R.id.multi_save).performClick();
+      ShadowAlertDialog.getLatestAlertDialog()
+          .getButton(AlertDialog.BUTTON_POSITIVE)
+          .performClick();
+      waitFor(() -> home.findViewById(R.id.multi_undo).isShown());
+      assertEquals(4, Tags.filter(db.list(), "同一句").size());
+      assertEquals(
+          "已选 4 张", ((TextView) home.findViewById(R.id.selection_count)).getText().toString());
+      home.findViewById(R.id.multi_undo).performClick();
+      waitFor(() -> !home.findViewById(R.id.multi_undo).isShown());
+      assertEquals(2, Tags.filter(db.list(), "同一句").size());
+    }
+  }
+
+  @Test
   public void multiEditSelectionAcrossSearchesRotationAndUndo() throws Exception {
     saveDifferentPictures(4);
     try (var controller = Robolectric.buildActivity(MainActivity.class).setup().visible()) {
@@ -517,6 +582,10 @@ public class PocketTest {
       assertEquals(
           "将修改 1 张", ((TextView) home.findViewById(R.id.multi_effect)).getText().toString());
       assertTrue(home.findViewById(R.id.multi_warning).isShown());
+      assertEquals("原文", ((TextView) home.findViewById(R.id.multi_before)).getText().toString());
+      assertEquals("无描述", ((TextView) home.findViewById(R.id.multi_after)).getText().toString());
+      assertFalse(home.findViewById(R.id.multi_prev).isShown());
+      assertFalse(home.findViewById(R.id.multi_next).isShown());
       home.findViewById(R.id.multi_save).performClick();
       AlertDialog clear = ShadowAlertDialog.getLatestAlertDialog();
       clear.getButton(AlertDialog.BUTTON_POSITIVE).performClick();

@@ -58,6 +58,7 @@
     <item type="id" name="multi_back" />
     <item type="id" name="multi_input" />
     <item type="id" name="multi_undo" />
+    <item type="id" name="multi_page" />
     <item type="id" name="multi_prev" />
     <item type="id" name="multi_next" />
     <item type="id" name="multi_effect" />

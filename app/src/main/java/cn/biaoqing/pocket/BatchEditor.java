@@ -32,7 +32,10 @@ final class BatchEditor extends LinearLayout {
   private final Map<String, TextView> chips = new LinkedHashMap<>();
   private List<Map.Entry<String, Integer>> stats = Collections.emptyList();
   private EditText input;
-  private TextView hint, limit, warning, page, before, after, afterLabel, clear;
+  private TextView hint, limit, warning, page, before, after, clear;
+  private LinearLayout previewSection;
+  private List<BatchEdit.Change> previews = Collections.emptyList();
+  private int previewIndex;
   private ImageButton prev, next;
   private BatchEdit.Plan plan;
   private AlertDialog dialog;
@@ -104,8 +107,7 @@ final class BatchEditor extends LinearLayout {
                 host.getSystemService(InputMethodManager.class)
                     .hideSoftInputFromWindow(getWindowToken(), 0);
                 draft.mode = mode;
-                draft.sample = 0;
-                if (mode == Mode.REPLACE && draft.source != null) focusTag(draft.source);
+                draft.previewUri = null;
                 fields();
                 scroll.scrollTo(0, 0);
               });
@@ -207,18 +209,22 @@ final class BatchEditor extends LinearLayout {
     warning.setPadding(0, ui.dp(7), 0, 0);
     warning.setId(R.id.multi_warning);
     form.addView(warning);
-    ui.gap(form, 14);
+    previewSection = ui.box(true);
+    form.addView(previewSection);
+    ui.gap(previewSection, 14);
     LinearLayout review = line(R.string.multi_preview);
+    review.setMinimumHeight(ui.dp(36));
     prev = arrow(-1);
     next = arrow(1);
     review.addView(prev, ui.dp(44), ui.dp(44));
     page = ui.text("", 13, MUTED, false);
+    page.setId(R.id.multi_page);
     page.setGravity(Gravity.CENTER);
     page.setMinWidth(ui.dp(54));
     review.addView(page);
     review.addView(next, ui.dp(44), ui.dp(44));
-    form.addView(review);
-    ui.gap(form, 6);
+    previewSection.addView(review);
+    ui.gap(previewSection, 6);
     LinearLayout card = ui.box(false);
     int inset = ui.dp(13);
     card.setPadding(inset, inset, inset, inset);
@@ -235,14 +241,13 @@ final class BatchEditor extends LinearLayout {
     before.setId(R.id.multi_before);
     comparison.addView(before);
     ui.gap(comparison, 10);
-    afterLabel = ui.text("", 12, VIOLET, false);
-    comparison.addView(afterLabel);
+    comparison.addView(ui.text(s(R.string.multi_after), 12, VIOLET, false));
     ui.gap(comparison, 4);
     after = ui.text("", 14, INK, true);
     after.setId(R.id.multi_after);
     comparison.addView(after);
-    form.addView(card);
-    ui.gap(form, 12);
+    previewSection.addView(card);
+    ui.gap(previewSection, 12);
     changed();
   }
 
@@ -384,27 +389,14 @@ final class BatchEditor extends LinearLayout {
     paintChips();
   }
 
-  private void focusTag(String word) {
-    String key = Tags.key(word);
-    for (int i = 0; i < draft.items.size(); i++) {
-      if (Tags.split(Tags.key(draft.items.get(i).tags)).contains(key)) {
-        draft.sample = i;
-        break;
-      }
-    }
-  }
-
   private void choose(String word) {
     if (busy) return;
     String key = Tags.key(word);
     if (draft.mode == Mode.REMOVE) {
-      if (!draft.removing.remove(key)) {
-        draft.removing.add(key);
-        focusTag(word);
-      }
+      if (!draft.removing.remove(key)) draft.removing.add(key);
     } else if (draft.mode == Mode.REPLACE) {
       draft.source = word;
-      focusTag(word);
+      draft.previewUri = null;
       explain();
     } else {
       List<String> words = Tags.split(input.getText().toString());
@@ -484,8 +476,7 @@ final class BatchEditor extends LinearLayout {
             back ? R.drawable.ic_back : R.drawable.ic_info_next,
             back ? R.string.multi_prev : R.string.multi_next,
             view -> {
-              draft.sample += direction;
-              preview();
+              preview(previewIndex + direction);
             });
     v.setId(back ? R.id.multi_prev : R.id.multi_next);
     v.setColorFilter(VIOLET);
@@ -513,7 +504,7 @@ final class BatchEditor extends LinearLayout {
     if (draft.items.size() <= 80 || !draft.plan().ready) calculate();
     else {
       effect.setText(R.string.multi_computing);
-      preview();
+      hidePreview();
       postDelayed(compute, 100);
     }
   }
@@ -542,29 +533,51 @@ final class BatchEditor extends LinearLayout {
             : s(plan.ready ? R.string.multi_unchanged : R.string.multi_pending));
     enabled(save, n > 0);
     if (!plan.skipped.isEmpty()) {
+      warning.setTextColor(RED);
       warning.setText(s(R.string.multi_skip, plan.skipped.size()));
       warning.setVisibility(VISIBLE);
+    } else if (n == 0 && plan.ready) {
+      warning.setTextColor(MUTED);
+      warning.setText(
+          draft.tags ? R.string.multi_same_tag_values : R.string.multi_same_note_values);
+      warning.setVisibility(VISIBLE);
     }
-    preview();
+    if (n == 0) {
+      draft.previewUri = null;
+      hidePreview();
+      return;
+    }
+    // This ordered map is the exact write set. Keep the displayed image if it still changes.
+    previews = new ArrayList<>(plan.changes.values());
+    BatchEdit.Change current = plan.changes.get(draft.previewUri);
+    preview(current == null ? 0 : previews.indexOf(current));
   }
 
-  private void preview() {
-    Sticker item = draft.items.get(draft.sample);
+  private void hidePreview() {
+    previews = Collections.emptyList();
+    previewSection.setVisibility(GONE);
+    Pictures.stop(thumbnail);
+    before.setText("");
+    after.setText("");
+    page.setText("");
+  }
+
+  private void preview(int index) {
+    if (index < 0 || index >= previews.size()) return;
+    previewIndex = index;
+    BatchEdit.Change change = previews.get(index);
+    Sticker item = change.before, result = change.after;
+    draft.previewUri = item.uri;
+    previewSection.setVisibility(VISIBLE);
     if (!item.uri.toString().equals(thumbnail.getTag()))
       Pictures.show(thumbnail, null, item.uri, ui.dp(180), false);
-    page.setText(s(R.string.page_number, draft.sample + 1, draft.items.size()));
-    enabled(prev, draft.sample > 0);
-    enabled(next, draft.sample + 1 < draft.items.size());
-    BatchEdit.Change change = plan == null ? null : plan.changes.get(item.uri);
-    Sticker result = change == null ? item : change.after;
-    boolean skip = plan != null && plan.skipped.contains(item.uri);
-    afterLabel.setText(
-        skip
-            ? R.string.multi_skipped
-            : change == null && plan != null && plan.ready
-                ? R.string.multi_unchanged
-                : R.string.multi_after);
-    afterLabel.setTextColor(skip ? WARN : VIOLET);
+    int pager = previews.size() > 1 ? VISIBLE : GONE;
+    prev.setVisibility(pager);
+    page.setVisibility(pager);
+    next.setVisibility(pager);
+    page.setText(s(R.string.page_number, index + 1, previews.size()));
+    enabled(prev, index > 0);
+    enabled(next, index + 1 < previews.size());
     if (draft.tags) {
       before.setText(diff(item.tags, result.tags, false));
       after.setText(diff(result.tags, item.tags, true));
@@ -572,7 +585,6 @@ final class BatchEditor extends LinearLayout {
       before.setText(item.description.isEmpty() ? s(R.string.multi_no_note) : item.description);
       after.setText(result.description.isEmpty() ? s(R.string.multi_no_note) : result.description);
     }
-    if (plan == null) after.setText(R.string.multi_computing);
   }
 
   private CharSequence diff(String words, String other, boolean added) {
