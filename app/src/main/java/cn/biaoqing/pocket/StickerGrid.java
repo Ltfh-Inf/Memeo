@@ -40,10 +40,14 @@ final class StickerGrid extends GridView {
   private final Runnable longPress = this::beginPreview;
 
   StickerGrid(Context c) {
+    this(c, null);
+  }
+
+  StickerGrid(Context c, BubbleService bubble) {
     super(c);
     ui = new Ui(c);
     slop = ViewConfiguration.get(c).getScaledTouchSlop();
-    host = c instanceof BubbleService ? (BubbleService) c : null;
+    host = bubble;
     setNumColumns(
         host == null
             ? Math.max(3, getResources().getConfiguration().screenWidthDp / 123)
@@ -60,8 +64,9 @@ final class StickerGrid extends GridView {
     setOverScrollMode(OVER_SCROLL_NEVER);
     setSelector(new ColorDrawable(Color.TRANSPARENT));
     pager = ui.box(false);
-    previous = ui.chip("上一页", false, v -> showPage(start - PAGE_SIZE));
-    next = ui.chip("下一页", false, v -> showPage(start + PAGE_SIZE));
+    previous =
+        ui.chip(ui.c.getString(R.string.previous_page), false, v -> showPage(start - PAGE_SIZE));
+    next = ui.chip(ui.c.getString(R.string.next_page), false, v -> showPage(start + PAGE_SIZE));
     number = ui.text("", 13, MUTED, false);
     number.setGravity(Gravity.CENTER);
     pager.addView(previous, WRAP_CONTENT, ui.dp(38));
@@ -225,7 +230,7 @@ final class StickerGrid extends GridView {
     Tile tile = (Tile) getChildAt(position - getFirstVisiblePosition());
     Sticker item = adapter.getItem(position);
     if (tile == null || !tile.shows(item)) {
-      if (!previewing) ui.toast("等缩略图载入后再点");
+      if (!previewing) ui.toast(ui.c.getString(R.string.thumbnail_wait));
       return false;
     }
     if (tile == held && item == selected) return true;
@@ -312,7 +317,7 @@ final class StickerGrid extends GridView {
     void updateMark() {
       String label = bound.tags.isEmpty() ? bound.description : bound.tags;
       if (host != null) {
-        setContentDescription("发送 " + label);
+        setContentDescription(getContext().getString(R.string.send_image, label));
         return;
       }
       if (!selecting()) {

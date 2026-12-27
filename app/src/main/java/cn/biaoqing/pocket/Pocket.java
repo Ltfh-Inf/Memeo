@@ -29,6 +29,7 @@ public final class Pocket extends Application {
   @Override
   public void onCreate() {
     super.onCreate();
+    AppLanguage.migrate(this);
     catalog = new Catalog(this);
     writes.execute(
         () -> {

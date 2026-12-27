@@ -71,6 +71,7 @@ final class CancelBar extends FrameLayout {
     strip.setBackground(bg);
     icon.setColorFilter(inside ? Ui.WHITE : RED);
     label.setTextColor(inside ? Ui.WHITE : RED);
-    label.setText(inside ? "松手取消发送" : "拖到这里取消发送");
+    label.setText(
+        inside ? ui.c.getString(R.string.drop_cancel) : ui.c.getString(R.string.drag_cancel));
   }
 }

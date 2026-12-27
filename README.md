@@ -8,6 +8,12 @@ Memeo 是一款本地表情包管理和搜索工具。给表情加上标签或�
 
 未来可能推出 **macOS、Windows 和 iOS** 版本，暂无具体时间表。
 
+## 界面语言
+
+默认跟随系统。可在「设置 → 语言」选择简体中文、繁體中文、English 或日本語，或恢复跟随系统。系统首选语言都不受支持时使用英语。四套语言资源随包提供，切换语言不会翻译用户输入的标签或描述。
+
+Android 13 起使用[系统应用语言设置](https://developer.android.com/guide/topics/resources/app-languages)。Android 8 至 12 在本机保存应用语言，升级系统后迁移已有选择。语言切换会更新悬浮球和通知。
+
 ## 表情保存位置
 
 Memeo 只管理 `Pictures/memeo/` 中已收录的图片。点主页底部「＋」可直接选择一张图片，也可以从其他应用分享图片到 Memeo。移出该目录的图片不再参与搜索、常用排序和去重。
@@ -59,7 +65,7 @@ Android 版使用 Java 17、Android SDK 35 和 Gradle 9.3.0，最低支持 API 2
 ./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
 ```
 
-单元测试用 Robolectric 和测试专用的相册提供程序模拟 API 33 和 35。个人图片测试直接逐张读取「表情」目录中的 36 张原图，标签文件由 MEMEO_TEST_LABELS 指定，默认使用工作区相邻目录下的 meme-finder/.tools/pocket.json。缺少测试素材时跳过该项。可在测试时设置环境变量 POCKET_TEST_GIF，指定本地 GIF 绝对路径，替换拖放测试的内置样本。测试截图写到 app/build/screens，测试图片、标签文件和签名密钥不会编入 APK。
+单元测试用 Robolectric 和测试专用的相册提供程序模拟 API 32、33 和 35。API 32 额外验证旧系统的应用语言切换与悬浮窗刷新。个人图片测试直接逐张读取「表情」目录中的 36 张原图，标签文件由 MEMEO_TEST_LABELS 指定，默认使用工作区相邻目录下的 meme-finder/.tools/pocket.json。缺少测试素材时跳过该项。可在测试时设置环境变量 POCKET_TEST_GIF，指定本地 GIF 绝对路径，替换拖放测试的内置样本。测试截图写到 app/build/screens，测试图片、标签文件和签名密钥不会编入 APK。
 
 发布版用 `./gradlew :app:assembleRelease`。当前工作区有独立的本机签名文件，存于 .signing 目录。请私下备份该目录，后续覆盖安装要使用同一签名，切勿上传或分享密钥。源码存档不含签名文件，单独解压后默认生成未签名的发布版。
 

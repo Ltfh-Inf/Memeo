@@ -55,7 +55,7 @@ public final class SaveActivity extends Screen {
       source = null;
     }
     if (source == null) {
-      ui.toast("未收到图片，请用「分享」或「其他应用打开」");
+      ui.toast(getString(R.string.no_image));
       finish();
       return;
     }
@@ -76,7 +76,7 @@ public final class SaveActivity extends Screen {
     LinearLayout header = ui.box(false);
     TextView back =
         ui.button(
-            "取消",
+            getString(R.string.cancel),
             Color.TRANSPARENT,
             MUTED,
             v -> {
@@ -84,10 +84,12 @@ public final class SaveActivity extends Screen {
             });
     back.setPadding(0, 0, ui.dp(12), 0);
     header.addView(back);
-    TextView title = ui.text(edit ? "编辑表情" : "保存表情", 19, INK, true);
+    TextView title =
+        ui.text(
+            edit ? getString(R.string.edit_title) : getString(R.string.save_title), 19, INK, true);
     title.setGravity(Gravity.CENTER);
     ui.fill(header, title, ui.dp(46));
-    save = ui.button("保存", VIOLET, WHITE, v -> withAlbum(this::save));
+    save = ui.button(getString(R.string.save), VIOLET, WHITE, v -> withAlbum(this::save));
     save.setId(R.id.import_save);
     save.setEnabled(false);
     save.setAlpha(.45f);
@@ -101,7 +103,7 @@ public final class SaveActivity extends Screen {
     preview.setScaleType(ImageView.ScaleType.FIT_CENTER);
     preview.setBackground(ui.round(WHITE, 22));
     preview.setClipToOutline(true);
-    preview.setContentDescription("表情预览");
+    preview.setContentDescription(getString(R.string.preview));
     ui.block(
         form,
         preview,
@@ -109,7 +111,7 @@ public final class SaveActivity extends Screen {
             Math.min(
                 280, Math.max(145, getResources().getConfiguration().screenHeightDp * 29 / 100))));
     ui.gap(form, 10);
-    status = ui.text("正在读取图片…", 13, MUTED, false);
+    status = ui.text(getString(R.string.loading_image), 13, MUTED, false);
     status.setId(R.id.import_action);
     if (edit) {
       LinearLayout actions = ui.box(false);
@@ -135,15 +137,15 @@ public final class SaveActivity extends Screen {
     }
     ui.gap(form, 18);
     LinearLayout heading = ui.box(false);
-    TextView tagsLabel = ui.text("表情标签", 18, INK, true);
+    TextView tagsLabel = ui.text(getString(R.string.tags), 18, INK, true);
     tagsLabel.setLabelFor(R.id.sticker_tags);
     heading.addView(tagsLabel);
-    requirement = ui.text("标签和描述至少填一项", 13, MUTED, false);
+    requirement = ui.text(getString(R.string.required), 13, MUTED, false);
     requirement.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
     ui.fill(heading, requirement, WRAP_CONTENT);
     form.addView(heading);
     ui.gap(form, 9);
-    tags = field(R.id.sticker_tags, "用空格或逗号分隔标签");
+    tags = field(R.id.sticker_tags, getString(R.string.tags_hint));
     tags.setImeOptions(EditorInfo.IME_ACTION_NEXT);
     tags.setNextFocusForwardId(R.id.sticker_description);
     ui.block(form, tags, WRAP_CONTENT);
@@ -161,11 +163,11 @@ public final class SaveActivity extends Screen {
     common = ui.box(true);
     form.addView(common);
     ui.gap(form, 16);
-    TextView descriptionLabel = ui.text("图片描述", 18, INK, true);
+    TextView descriptionLabel = ui.text(getString(R.string.description), 18, INK, true);
     descriptionLabel.setLabelFor(R.id.sticker_description);
     form.addView(descriptionLabel);
     ui.gap(form, 9);
-    description = field(R.id.sticker_description, "写下画面、动作或图里的文字");
+    description = field(R.id.sticker_description, getString(R.string.description_hint));
     description.setGravity(Gravity.TOP | Gravity.START);
     description.setMinLines(3);
     description.setImeOptions(EditorInfo.IME_FLAG_NO_EXTRACT_UI);
@@ -230,7 +232,7 @@ public final class SaveActivity extends Screen {
                     chooseImport(format);
                   } else {
                     if (duplicate) {
-                      status.setText("图片已存在，保存会覆盖原有标签和描述");
+                      status.setText(getString(R.string.duplicate));
                       status.setTextColor(0xff94430b);
                     } else {
                       int label =
@@ -248,7 +250,7 @@ public final class SaveActivity extends Screen {
                     delete.setAlpha(1f);
                   }
                   if (!words.isEmpty()) {
-                    common.addView(ui.text("常用标签", 15, INK, true));
+                    common.addView(ui.text(getString(R.string.common_tags), 15, INK, true));
                     ui.gap(common, 6);
                     LinearLayout row = ui.box(false);
                     for (String word : words.subList(0, Math.min(words.size(), 24))) {
@@ -264,7 +266,11 @@ public final class SaveActivity extends Screen {
           } catch (Exception e) {
             pocket.main.post(
                 () -> {
-                  if (!isDestroyed()) status.setText(edit ? "这张图已不在相册中" : "图片读取失败，请检查格式、大小或来源应用授权");
+                  if (!isDestroyed())
+                    status.setText(
+                        edit
+                            ? getString(R.string.not_in_gallery)
+                            : getString(R.string.load_failed));
                 });
           }
         });
@@ -275,8 +281,8 @@ public final class SaveActivity extends Screen {
     chosenStrip.setVisibility(words.isEmpty() ? View.GONE : View.VISIBLE);
     chosen.removeAllViews();
     for (String word : words) {
-      TextView chip = ui.chip(word + "  ×", true, v -> toggle(word));
-      chip.setContentDescription("移除标签 " + word);
+      TextView chip = ui.chip(getString(R.string.tag_chip, word), true, v -> toggle(word));
+      chip.setContentDescription(getString(R.string.remove_tag, word));
       chosen.addView(chip, WRAP_CONTENT, ui.dp(33));
       ui.gap(chosen, 6);
     }
@@ -286,7 +292,8 @@ public final class SaveActivity extends Screen {
     if (writing) return;
     List<String> values = Tags.split(tags.getText().toString());
     if (!values.removeIf(s -> Tags.key(s).equals(Tags.key(tag)))) values.add(tag);
-    tags.setText(String.join(" ", values) + (values.isEmpty() ? "" : " "));
+    if (!values.isEmpty()) values.add(""); // Leave space for the next tag.
+    tags.setText(String.join(" ", values));
     tags.setSelection(tags.length());
   }
 
@@ -366,8 +373,7 @@ public final class SaveActivity extends Screen {
     ui.block(body, row, WRAP_CONTENT);
     ui.gap(body, 5);
     LinearLayout actions = ui.box(false);
-    TextView cancel =
-        ui.button(getString(android.R.string.cancel), SOFT, INK, v -> dialog.cancel());
+    TextView cancel = ui.button(getString(R.string.cancel), SOFT, INK, v -> dialog.cancel());
     cancel.setId(R.id.import_cancel);
     ui.fill(actions, cancel, ui.dp(48));
     ui.gap(actions, 12);
@@ -416,14 +422,14 @@ public final class SaveActivity extends Screen {
     String note = Tags.cleanDescription(description.getText().toString());
     if (words.isEmpty() && note.isEmpty()) {
       requirement.setTextColor(0xffb13033);
-      ui.toast("请填写标签或描述");
+      ui.toast(getString(R.string.enter_details));
       return;
     }
     askedRead = askedWrite = false;
     writing = true;
     if (delete != null) delete.setEnabled(false);
     save.setEnabled(false);
-    save.setText("保存中");
+    save.setText(getString(R.string.saving));
     tags.setEnabled(false);
     description.setEnabled(false);
     write();
@@ -443,13 +449,13 @@ public final class SaveActivity extends Screen {
             pocket.changed();
             String msg =
                 editing != null
-                    ? "表情信息已更新"
+                    ? getString(R.string.details_updated)
                     : !inserted
-                        ? "图片已存在，已覆盖标签和描述"
+                        ? getString(R.string.duplicate_updated)
                         : switch (source.mode) {
-                          case MOVE -> "原图已移到「memeo」相册";
-                          case REGISTER -> "已收录这张表情";
-                          case COPY -> "已保存到「memeo」相册";
+                          case MOVE -> getString(R.string.moved);
+                          case REGISTER -> getString(R.string.registered);
+                          case COPY -> getString(R.string.saved);
                         };
             pocket.main.post(
                 () -> {
@@ -498,7 +504,7 @@ public final class SaveActivity extends Screen {
     save.setEnabled(true);
     if (delete != null) delete.setEnabled(true);
     if (error instanceof PhotoImport.Changed) {
-      status.setText("无法确认原图或位置，请检查相册后重新选图");
+      status.setText(getString(R.string.source_changed));
       save.setEnabled(false);
     } else if (source.mode == PhotoImport.Mode.MOVE
         && (error instanceof SecurityException
@@ -507,12 +513,12 @@ public final class SaveActivity extends Screen {
       // Do not silently copy when the user cancels a system permission dialog.
       copyInstead = photoKey();
       source = PhotoImport.COPY;
-      status.setText("原图未移动。再次点「保存」会保留原图并复制一份");
+      status.setText(getString(R.string.copy_retry));
     } else if (source.mode == PhotoImport.Mode.REGISTER) {
-      status.setText("请允许读取这张图片后重试，不会重复复制");
-    } else status.setText("保存失败，请检查图片是否存在和相册可用空间");
+      status.setText(getString(R.string.read_retry));
+    } else status.setText(getString(R.string.save_failed));
     status.setTextColor(0xff94430b);
-    save.setText("保存");
+    save.setText(getString(R.string.save));
   }
 
   private void permissionResult(boolean allowed) {

@@ -62,14 +62,14 @@ final class SearchPanel extends LinearLayout {
   }
 
   SearchPanel(MainActivity activity) {
-    this(activity, null);
+    this(activity, null, null);
   }
 
-  SearchPanel(Context c, Runnable close) {
+  SearchPanel(Context c, BubbleService host, Runnable close) {
     super(c);
     ui = new Ui(c);
     pocket = Pocket.get(c);
-    compact = c instanceof BubbleService;
+    compact = host != null;
     setFocusableInTouchMode(true);
     setOrientation(VERTICAL);
     observer =
@@ -88,7 +88,7 @@ final class SearchPanel extends LinearLayout {
     bar.setPadding(ui.dp(11), 0, 0, 0);
     bar.setBackground(ui.round(compact ? SOFT : WHITE, 17));
     bar.addView(ui.logo(R.drawable.ic_meme_search), ui.dp(21), ui.dp(21));
-    query = ui.input("搜索标签或描述");
+    query = ui.input(ui.c.getString(R.string.search_hint));
     query.setImeOptions(EditorInfo.IME_ACTION_SEARCH | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
     query.setOnEditorActionListener(
         (v, code, e) -> {
@@ -108,14 +108,15 @@ final class SearchPanel extends LinearLayout {
               query.setText("");
               beginTyping();
             });
-    clear.setContentDescription("清空搜索");
+    clear.setContentDescription(ui.c.getString(R.string.clear_search));
     clear.setTextSize(22);
     clear.setVisibility(GONE);
     bar.addView(clear, ui.dp(44), ui.dp(44));
     LinearLayout head = ui.box(false);
     ui.fill(head, bar, WRAP_CONTENT);
     if (compact) {
-      TextView dismiss = ui.button("收起", Color.TRANSPARENT, VIOLET, v -> close.run());
+      TextView dismiss =
+          ui.button(ui.c.getString(R.string.collapse), Color.TRANSPARENT, VIOLET, v -> close.run());
       dismiss.setPadding(ui.dp(10), 0, ui.dp(2), 0);
       head.addView(dismiss);
       query.setFocusable(false);
@@ -129,7 +130,7 @@ final class SearchPanel extends LinearLayout {
     chips = ui.box(false);
     strip = ui.strip(chips);
     count = ui.text("", 13, MUTED, false);
-    empty = ui.text("正在读取相册…", 15, MUTED, false);
+    empty = ui.text(ui.c.getString(R.string.loading_album), 15, MUTED, false);
     empty.setGravity(Gravity.CENTER);
     empty.setLineSpacing(ui.dp(6), 1);
     if (compact) {
@@ -146,7 +147,7 @@ final class SearchPanel extends LinearLayout {
       ui.block(this, strip, ui.dp(51));
       ui.block(this, count, ui.dp(33));
     }
-    grid = new StickerGrid(c);
+    grid = new StickerGrid(c, host);
     if (c instanceof MainActivity home) {
       grid.setOnItemClickListener(
           (p, v, i, id) -> {
@@ -196,7 +197,7 @@ final class SearchPanel extends LinearLayout {
                 if (!isAttachedToWindow() || grid.selecting()) return;
                 if (ok) getContext().startActivity(SaveActivity.editIntent(getContext(), s));
                 else {
-                  ui.toast("这张图片已移除");
+                  ui.toast(ui.c.getString(R.string.removed_image));
                   refresh();
                 }
               });
@@ -307,12 +308,18 @@ final class SearchPanel extends LinearLayout {
   }
 
   private void updateCount(int size) {
-    String prefix = query.length() > 0 ? "匹配 " : "全部 ";
-    String hint =
+    if (failed) {
+      count.setText(R.string.album_unavailable);
+      return;
+    }
+    boolean filtered = query.length() > 0;
+    String total = ui.c.getString(filtered ? R.string.search_results : R.string.all_count, size);
+    int hint =
         grid.selecting()
-            ? (query.length() > 0 ? "  ·  切换搜索保留已选项" : "  ·  点图勾选或取消")
-            : (size == 0 ? "" : "  ·  点图编辑，长按多选");
-    count.setText(failed ? "相册不可用" : prefix + size + " 张" + hint);
+            ? (filtered ? R.string.keeps_selection : R.string.toggle_selection)
+            : size == 0 ? 0 : R.string.edit_hint;
+    count.setText(
+        hint == 0 ? total : ui.c.getString(R.string.count_hint, total, ui.c.getString(hint)));
   }
 
   private void filter(boolean top) {
@@ -323,10 +330,10 @@ final class SearchPanel extends LinearLayout {
     else if (top) tapHint(null);
     empty.setText(
         failed
-            ? "暂时读不到相册，请检查权限"
+            ? ui.c.getString(R.string.check_access)
             : all.isEmpty()
                 ? ui.c.getString(R.string.empty_library, ui.c.getString(R.string.save_to_app))
-                : "没有匹配的表情\n试试更短的关键词，或少输一个词");
+                : ui.c.getString(R.string.no_matches));
     grid.setItems(results, top);
     if (compact) requestLayout();
   }

@@ -42,7 +42,7 @@ public final class MainActivity extends Screen {
     TextView more = ui.button("?", SOFT, INK, v -> instructions());
     more.setPadding(0, 0, 0, 0);
     more.setSingleLine();
-    more.setContentDescription("使用说明");
+    more.setContentDescription(getString(R.string.help));
     header.addView(more, ui.dp(44), ui.dp(44));
     ui.gap(header, 7);
     ImageButton settings =
@@ -62,10 +62,10 @@ public final class MainActivity extends Screen {
     state = ui.text("", 16, WHITE, true);
     title.addView(state);
     ui.gap(title, 5);
-    title.addView(ui.text("轻触悬浮球搜标签或描述", 13, 0xffd9d5f1, false));
+    title.addView(ui.text(getString(R.string.search_tip), 13, 0xffd9d5f1, false));
     ui.fill(banner, title, WRAP_CONTENT);
     ui.gap(banner, 5);
-    toggle = ui.button("开启", GOLD, INK, v -> changeBubble());
+    toggle = ui.button(getString(R.string.on), GOLD, INK, v -> changeBubble());
     banner.addView(toggle);
     root.addView(banner);
     ui.gap(root, 16);
@@ -84,8 +84,7 @@ public final class MainActivity extends Screen {
 
   private void addSelectionBar(LinearLayout root) {
     selectionBar = ui.box(false);
-    TextView cancel =
-        ui.button(getString(android.R.string.cancel), SOFT, INK, v -> cancelSelection());
+    TextView cancel = ui.button(getString(R.string.cancel), SOFT, INK, v -> cancelSelection());
     cancel.setId(R.id.cancel_selection);
     cancel.setMinWidth(ui.dp(81));
     selectionBar.addView(cancel);
@@ -219,9 +218,13 @@ public final class MainActivity extends Screen {
   }
 
   private void status() {
-    state.setText(BubbleService.running ? "悬浮球已开启" : "悬浮搜图");
-    toggle.setText(BubbleService.running ? "关闭" : "开启");
-    toggle.setContentDescription(BubbleService.running ? "关闭悬浮球" : "开启悬浮球");
+    state.setText(
+        BubbleService.running
+            ? getString(R.string.bubble_running)
+            : getString(R.string.bubble_label));
+    toggle.setText(BubbleService.running ? getString(R.string.off) : getString(R.string.on));
+    toggle.setContentDescription(
+        BubbleService.running ? getString(R.string.bubble_stop) : getString(R.string.bubble_start));
   }
 
   private void changeBubble() {
@@ -234,10 +237,10 @@ public final class MainActivity extends Screen {
       return;
     }
     new AlertDialog.Builder(this)
-        .setTitle("允许显示悬浮球")
+        .setTitle(getString(R.string.bubble_permission))
         .setMessage(getString(R.string.overlay_explanation, getString(R.string.app_name)))
         .setPositiveButton(
-            "去设置",
+            getString(R.string.open_settings),
             (d, i) -> {
               askingOverlay = true;
               try {
@@ -247,16 +250,16 @@ public final class MainActivity extends Screen {
                         Uri.parse("package:" + getPackageName())));
               } catch (ActivityNotFoundException e) {
                 askingOverlay = false;
-                ui.toast("请在系统设置中搜索「悬浮窗」");
+                ui.toast(getString(R.string.find_overlay));
               }
             })
-        .setNegativeButton("取消", null)
+        .setNegativeButton(getString(R.string.cancel), null)
         .show();
   }
 
   private void startFromButton() {
     if (!BubbleService.startIfAllowed(this)) {
-      ui.toast("系统未允许启动悬浮球，请重试");
+      ui.toast(getString(R.string.bubble_blocked));
       return;
     }
     if (Build.VERSION.SDK_INT >= 33
@@ -276,7 +279,7 @@ public final class MainActivity extends Screen {
     try {
       startActivityForResult(open, PHOTO);
     } catch (ActivityNotFoundException e) {
-      ui.toast("没有可用的图片选择器");
+      ui.toast(getString(R.string.no_picker));
     }
   }
 
@@ -299,20 +302,8 @@ public final class MainActivity extends Screen {
     new AlertDialog.Builder(this)
         .setTitle(R.string.app_name)
         .setMessage(
-            "点主页底部「＋」选择图片，也可以在「其他应用打开」或系统分享里选择「"
-                + getString(R.string.save_to_app)
-                + "」。标签和描述至少填一项。多个标签用空格分隔。重复保存会覆盖原有标签和描述。\n\n"
-                + "从相册导入本机原图时，可选「复制」或「移动」。复制会保留原图，移动后原位置不再留副本。勾选「记住本次选择」并确定，以后会沿用该方式。可在「设置 →"
-                + " 相册导入方式」中更改。点「保存」才会处理图片。QQ、微信和无法确认来源的图片会复制保存。\n\n"
-                + "点主页图片可编辑。长按进入多选，再点图片勾选或取消。切换搜索时保留已选项。点右上角「删除」并确认，会永久删除所选图片和使用记录，包括移动进来的原图。\n\n"
-                + "授予悬浮窗权限后，打开主页或手机重启解锁时会自动开启悬浮球。若手机有自启动管理，请允许「"
-                + getString(R.string.app_name)
-                + "」自启动。主页和通知栏可以临时关闭悬浮球。\n\n"
-                + "点悬浮球查看常用标签和最常用的 "
-                + StickerGrid.PAGE_SIZE
-                + " 张表情。搜索框留空，点「下一页」就能继续浏览全部表情。输入关键词可同时搜索标签和描述，多个词用空格分开。收起键盘可查看完整面板。长按表情可放大预览，保持按住并滑到其他表情可切换，松手关闭。要发送时，按下后直接轻滑，等面板让开再在聊天区松手。想取消就拖到底部，看到「松手取消发送」再松手。\n\n"
-                + "图片保存在系统相册「memeo」。删除或移出该目录的图片不再显示。卸载会移除本地标签和描述。")
-        .setPositiveButton("知道了", null)
+            getString(R.string.help_text, getString(R.string.save_to_app), StickerGrid.PAGE_SIZE))
+        .setPositiveButton(getString(R.string.got_it), null)
         .show();
   }
 }

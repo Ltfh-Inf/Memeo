@@ -13,15 +13,15 @@ final class PictureDrag {
   private static final long DRAG_TIMEOUT_MS = 4200L;
   private static final long CANCEL_HOVER_TIMEOUT_MS = 30000L;
 
-  static ClipData clipFor(Sticker item) {
+  static ClipData clipFor(android.content.Context context, Sticker item) {
     // Use the original MediaStore URI for every format. Do not query the album mid-gesture.
-    String label = "表情";
+    String label = context.getString(R.string.meme_label);
     if ("image/gif".equals(item.mime)) {
       String name = item.displayName;
       label =
           name != null && name.toLowerCase(java.util.Locale.ROOT).endsWith(".gif")
               ? name
-              : "表情.gif";
+              : label + ".gif";
     }
     return new ClipData(label, new String[] {item.mime}, new ClipData.Item(item.uri));
   }
@@ -58,7 +58,7 @@ final class PictureDrag {
   private Sticker item;
   private boolean hidden;
   private ViewTreeObserver observer;
-  private final Runnable timeout = () -> finish(false, "结果未知，先看聊天记录");
+  private final Runnable timeout = () -> finish(false, R.string.drag_unknown);
   private final Runnable frameFallback = this::launch;
   private final ViewTreeObserver.OnPreDrawListener beforeDraw =
       () -> {
@@ -115,7 +115,7 @@ final class PictureDrag {
         window.invalidate();
       }
     } catch (RuntimeException e) {
-      finish(false, "窗口未就绪，请重新选图");
+      finish(false, R.string.drag_not_ready);
     }
   }
 
@@ -125,16 +125,16 @@ final class PictureDrag {
       case MotionEvent.ACTION_MOVE:
         // Do not wait for a distance threshold or a long press.
         if (event.getPointerCount() == 1) launch();
-        else finish(false, "多指操作已取消");
+        else finish(false, R.string.drag_multitouch);
         break;
       case MotionEvent.ACTION_UP:
-        finish(false, "松手过早，请稍停再松手");
+        finish(false, R.string.drag_early);
         break;
       case MotionEvent.ACTION_DOWN:
       case MotionEvent.ACTION_CANCEL:
       case MotionEvent.ACTION_POINTER_DOWN:
       case MotionEvent.ACTION_POINTER_UP:
-        finish(false, "手势中断，请重新选图");
+        finish(false, R.string.drag_interrupted);
         break;
     }
   }
@@ -174,7 +174,7 @@ final class PictureDrag {
         // reports success to the source, so mark cancellation before the end event.
         droppedHere = true;
         window.removeCallbacks(timeout);
-        window.post(() -> finish(false, null));
+        window.post(() -> finish(false, 0));
         return true;
       case DragEvent.ACTION_DRAG_ENDED:
         return true;
@@ -196,7 +196,7 @@ final class PictureDrag {
         || !source.isAttachedToWindow()
         || !source.isShown()
         || !item.uri.toString().equals(source.getTag())) {
-      finish(false, "图片已变化，请重新选择");
+      finish(false, R.string.drag_changed);
       return;
     }
     phase = Phase.STARTING;
@@ -208,7 +208,7 @@ final class PictureDrag {
             ended = true;
             window.removeCallbacks(timeout);
             boolean result = event.getResult();
-            window.post(() -> finish(result, "未接收，试着轻滑一点"));
+            window.post(() -> finish(result, R.string.drag_unaccepted));
             return true;
           }
           return false;
@@ -237,7 +237,7 @@ final class PictureDrag {
     try {
       // Android may cancel the source's touch stream while transferring it. From this
       // point only the drag result can complete this attempt, never a second launch.
-      ClipData content = clipFor(item);
+      ClipData content = clipFor(ui.c, item);
       if (platform.launch(content, shadow, token, GRANTS)) {
         if (phase != Phase.STARTING) return;
         phase = Phase.DRAGGING;
@@ -246,11 +246,11 @@ final class PictureDrag {
       }
     } catch (RuntimeException e) {
       if (phase == Phase.DRAGGING) {
-        finish(false, "结果未知，先看聊天记录");
+        finish(false, R.string.drag_unknown);
         return;
       }
     }
-    finish(false, "未能启动拖放");
+    finish(false, R.string.drag_error);
   }
 
   private void hideSource() {
@@ -264,7 +264,7 @@ final class PictureDrag {
     wm.updateViewLayout(window, lp);
   }
 
-  private void finish(boolean success, String message) {
+  private void finish(boolean success, int message) {
     if (!active()) return;
     cancel();
     if (!window.isAttachedToWindow()) return;
@@ -279,8 +279,8 @@ final class PictureDrag {
       }
       if (droppedHere) {
         restored.show(null);
-        ui.toast("已取消发送");
-      } else restored.show(message);
+        ui.toast(ui.c.getString(R.string.send_cancelled));
+      } else restored.show(message == 0 ? null : ui.c.getString(message));
     }
   }
 

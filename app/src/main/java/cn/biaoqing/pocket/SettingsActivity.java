@@ -9,7 +9,7 @@ import android.widget.*;
 import cn.biaoqing.pocket.PhotoImport.Policy;
 
 public final class SettingsActivity extends Screen {
-  private TextView selector;
+  private TextView selector, language;
   private PopupWindow dropdown;
 
   @Override
@@ -39,22 +39,10 @@ public final class SettingsActivity extends Screen {
     LinearLayout content = ui.box(true);
     content.setGravity(Gravity.CENTER_HORIZONTAL);
     ui.gap(content, 16);
-    LinearLayout row = ui.box(false);
-    row.setBackground(ui.round(WHITE, 20));
-    row.setPadding(ui.dp(18), ui.dp(12), ui.dp(12), ui.dp(12));
-    TextView label = ui.text(getString(R.string.import_settings), 16, INK, true);
-    ui.fill(row, label, WRAP_CONTENT);
-    ui.gap(row, 8);
-    selector = ui.button("", TINT, VIOLET, v -> openDropdown());
-    selector.setId(R.id.import_dropdown);
-    selector.setMinWidth(ui.dp(116));
-    selector.setMinHeight(ui.dp(48));
-    selector.setPaddingRelative(ui.dp(14), 0, ui.dp(10), 0);
-    selector.setCompoundDrawablePadding(ui.dp(8));
-    selector.setGravity(Gravity.CENTER);
+    selector = addRow(content, R.string.import_settings, R.id.import_dropdown);
+    ui.gap(content, 10);
+    language = addRow(content, R.string.language, R.id.language_dropdown);
     showCurrent();
-    row.addView(selector, WRAP_CONTENT, WRAP_CONTENT);
-    ui.block(content, row, WRAP_CONTENT);
     ui.weight(content, new Space(this));
     ui.gap(content, 32);
     content.addView(ui.logo(R.drawable.ic_meme_cat), ui.dp(48), ui.dp(48));
@@ -77,6 +65,28 @@ public final class SettingsActivity extends Screen {
     ui.root(this, root);
   }
 
+  private TextView addRow(LinearLayout content, int title, int id) {
+    LinearLayout row = ui.box(false);
+    row.setBackground(ui.round(WHITE, 20));
+    row.setPadding(ui.dp(18), ui.dp(12), ui.dp(12), ui.dp(12));
+    TextView label = ui.text(getString(title), 16, INK, true);
+    ui.fill(row, label, WRAP_CONTENT);
+    ui.gap(row, 8);
+    TextView button = ui.button("", TINT, VIOLET, v -> openDropdown((TextView) v));
+    button.setId(id);
+    button.setMinWidth(ui.dp(116));
+    int screen = getResources().getConfiguration().screenWidthDp;
+    button.setMaxWidth(
+        ui.dp(Math.max(118, id == R.id.language_dropdown ? screen - 150 : screen / 2 - 14)));
+    button.setMinHeight(ui.dp(48));
+    button.setPaddingRelative(ui.dp(14), ui.dp(5), ui.dp(10), ui.dp(5));
+    button.setCompoundDrawablePadding(ui.dp(8));
+    button.setGravity(Gravity.CENTER);
+    row.addView(button, WRAP_CONTENT, WRAP_CONTENT);
+    ui.block(content, row, WRAP_CONTENT);
+    return button;
+  }
+
   private int labelFor(Policy policy) {
     return switch (policy) {
       case ASK -> R.string.import_ask;
@@ -89,25 +99,47 @@ public final class SettingsActivity extends Screen {
     String value = getString(labelFor(PhotoImport.galleryDefault(this)));
     selector.setText(value);
     selector.setContentDescription(getString(R.string.import_current, value));
-    setArrow(false);
+    String label = AppLanguage.selected(this).label(this);
+    language.setText(label);
+    language.setContentDescription(getString(R.string.language_current, label));
+    setArrow(selector, false);
+    setArrow(language, false);
   }
 
-  private void setArrow(boolean expanded) {
-    selector.setCompoundDrawablesRelativeWithIntrinsicBounds(
+  private void setArrow(TextView anchor, boolean expanded) {
+    anchor.setCompoundDrawablesRelativeWithIntrinsicBounds(
         0, 0, expanded ? R.drawable.ic_dropdown_up : R.drawable.ic_dropdown_down, 0);
   }
 
-  private void openDropdown() {
-    if (dropdown != null || !selector.isAttachedToWindow()) return;
-    Policy selected = PhotoImport.galleryDefault(this);
+  private void openDropdown(TextView anchor) {
+    if (dropdown != null || !anchor.isAttachedToWindow()) return;
     LinearLayout list = ui.box(true);
     list.setPadding(ui.dp(6), ui.dp(6), ui.dp(6), ui.dp(6));
-    addItem(list, Policy.ASK, selected, R.id.import_ask, R.drawable.ic_import_ask);
-    addItem(list, Policy.COPY, selected, R.id.import_copy, R.drawable.ic_import_copy);
-    addItem(list, Policy.MOVE, selected, R.id.import_move, R.drawable.ic_import_move);
+    if (anchor == selector) {
+      Policy selected = PhotoImport.galleryDefault(this);
+      addItem(list, Policy.ASK, selected, R.id.import_ask, R.drawable.ic_import_ask);
+      addItem(list, Policy.COPY, selected, R.id.import_copy, R.drawable.ic_import_copy);
+      addItem(list, Policy.MOVE, selected, R.id.import_move, R.drawable.ic_import_move);
+    } else {
+      AppLanguage selected = AppLanguage.selected(this);
+      for (AppLanguage option : AppLanguage.values()) {
+        addOption(
+            list,
+            option.label(this),
+            option == selected,
+            option.id,
+            0,
+            () -> {
+              if (option == selected) return;
+              option.apply(this);
+              if (android.os.Build.VERSION.SDK_INT < 33) recreate();
+              else showCurrent();
+            });
+      }
+    }
     ScrollView scroll = new ScrollView(this);
     scroll.addView(list, MATCH_PARENT, WRAP_CONTENT);
-    int width = Math.max(ui.dp(172), selector.getWidth() + ui.dp(52));
+    int width = Math.max(ui.dp(anchor == language ? 194 : 172), anchor.getWidth() + ui.dp(52));
     int available = getResources().getConfiguration().screenWidthDp - 32;
     PopupWindow menu =
         new PopupWindow(scroll, Math.min(width, ui.dp(available)), WRAP_CONTENT, true);
@@ -118,25 +150,37 @@ public final class SettingsActivity extends Screen {
     menu.setOnDismissListener(
         () -> {
           dropdown = null;
-          setArrow(false);
+          setArrow(anchor, false);
         });
     dropdown = menu;
-    setArrow(true);
-    menu.showAsDropDown(selector, 0, ui.dp(6), Gravity.END);
+    setArrow(anchor, true);
+    menu.showAsDropDown(anchor, 0, ui.dp(6), Gravity.END);
   }
 
   private void addItem(LinearLayout list, Policy mode, Policy selected, int id, int icon) {
-    boolean active = mode == selected;
+    addOption(
+        list,
+        getString(labelFor(mode)),
+        mode == selected,
+        id,
+        icon,
+        () -> {
+          PhotoImport.setGalleryDefault(this, mode);
+          showCurrent();
+        });
+  }
+
+  private void addOption(
+      LinearLayout list, String label, boolean active, int id, int icon, Runnable select) {
     TextView item =
         ui.button(
-            getString(labelFor(mode)),
+            label,
             active ? TINT : WHITE,
             active ? VIOLET : INK,
             v -> {
               if (dropdown == null || !dropdown.isShowing()) return;
-              PhotoImport.setGalleryDefault(this, mode);
-              showCurrent();
               dropdown.dismiss();
+              select.run();
             });
     item.setId(id);
     item.setSelected(active);
@@ -146,7 +190,7 @@ public final class SettingsActivity extends Screen {
     item.setCompoundDrawablePadding(ui.dp(10));
     item.setCompoundDrawablesRelativeWithIntrinsicBounds(
         icon, 0, active ? R.drawable.ic_dropdown_tick : 0, 0);
-    item.getCompoundDrawablesRelative()[0].mutate().setTint(active ? VIOLET : MUTED);
+    if (icon != 0) item.getCompoundDrawablesRelative()[0].mutate().setTint(active ? VIOLET : MUTED);
     ui.block(list, item, WRAP_CONTENT);
   }
 }

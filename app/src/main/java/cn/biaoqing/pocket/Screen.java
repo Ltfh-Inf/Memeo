@@ -5,6 +5,7 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.PendingIntent;
 import android.app.RecoverableSecurityException;
+import android.content.Context;
 import android.content.Intent;
 import android.content.IntentSender;
 import android.content.pm.PackageManager;
@@ -19,6 +20,24 @@ import java.util.List;
 import java.util.function.Consumer;
 
 abstract class Screen extends Activity {
+  private AppLanguage attachedLanguage;
+
+  @Override
+  protected void attachBaseContext(Context base) {
+    if (Build.VERSION.SDK_INT < 33) {
+      attachedLanguage = AppLanguage.selected(base);
+      base = attachedLanguage.wrap(base);
+    }
+    super.attachBaseContext(base);
+  }
+
+  @Override
+  protected void onStart() {
+    super.onStart();
+    // Parent activities can be stopped while Settings changes the language.
+    if (Build.VERSION.SDK_INT < 33 && attachedLanguage != AppLanguage.selected(this)) recreate();
+  }
+
   Ui ui;
   Pocket pocket;
   Runnable afterGrant;
@@ -93,7 +112,7 @@ abstract class Screen extends Activity {
     String notice =
         count == 1
             ? getString(R.string.delete_notice)
-            : getString(R.string.delete_many_notice, count);
+            : getResources().getQuantityString(R.plurals.delete_many_notice, count, count);
     body.addView(ui.text(notice, 15, Ui.INK, false));
     ScrollView content = new ScrollView(this);
     content.addView(body);
@@ -102,9 +121,9 @@ abstract class Screen extends Activity {
             .setTitle(
                 count == 1
                     ? getString(R.string.delete_title)
-                    : getString(R.string.delete_many_title, count))
+                    : getResources().getQuantityString(R.plurals.delete_many_title, count, count))
             .setView(content)
-            .setNegativeButton(android.R.string.cancel, null)
+            .setNegativeButton(R.string.cancel, null)
             .setPositiveButton(R.string.confirm_delete, null)
             .create();
     deleteDialog = dialog;
@@ -203,7 +222,7 @@ abstract class Screen extends Activity {
   private String deleteMessage(int total, int removed, Catalog.DeleteResult outcome) {
     if (total > 1) {
       return removed == total
-          ? getString(R.string.deleted_many, removed)
+          ? getResources().getQuantityString(R.plurals.deleted_many, removed, removed)
           : getString(R.string.delete_partial, removed, total - removed);
     }
     int message =

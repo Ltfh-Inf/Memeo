@@ -19,4 +19,10 @@
     <item type="id" name="import_cancel" />
     <item type="id" name="import_action" />
     <item type="id" name="import_dropdown" />
+    <item type="id" name="language_dropdown" />
+    <item type="id" name="language_system" />
+    <item type="id" name="language_hans" />
+    <item type="id" name="language_hant" />
+    <item type="id" name="language_en" />
+    <item type="id" name="language_ja" />
 </resources>

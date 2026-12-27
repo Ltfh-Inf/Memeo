@@ -23,6 +23,9 @@ public final class BubbleService extends Service {
   private boolean foregroundReady;
   private WindowManager wm;
   private Ui ui;
+  private String languageTag;
+  private final SharedPreferences.OnSharedPreferenceChangeListener languageChange =
+      (prefs, key) -> refreshLanguage();
   private ImageView bubble;
   private WindowManager.LayoutParams icon;
   private final ValueAnimator snap = new ValueAnimator();
@@ -73,10 +76,27 @@ public final class BubbleService extends Service {
   public void onCreate() {
     super.onCreate();
     wm = getSystemService(WindowManager.class);
-    ui = new Ui(this);
+    ui = new Ui(AppLanguage.localized(this));
+    languageTag = ui.c.getResources().getConfiguration().getLocales().toLanguageTags();
+    if (!showNotification()) {
+      stopSelf();
+      return;
+    }
+    if (Build.VERSION.SDK_INT < 33)
+      AppLanguage.legacyPrefs(this).registerOnSharedPreferenceChangeListener(languageChange);
+    IntentFilter dismiss = new IntentFilter(Intent.ACTION_SCREEN_OFF);
+    // Listen for system navigation (Home, Recents, etc.). Never request dismissal of other apps.
+    dismiss.addAction(Intent.ACTION_CLOSE_SYSTEM_DIALOGS);
+    ContextCompat.registerReceiver(
+        this, dismissPicker, dismiss, ContextCompat.RECEIVER_NOT_EXPORTED);
+    foregroundReady = true;
+  }
+
+  private boolean showNotification() {
     NotificationManager manager = getSystemService(NotificationManager.class);
     manager.createNotificationChannel(
-        new NotificationChannel(CHANNEL, "悬浮搜索", NotificationManager.IMPORTANCE_LOW));
+        new NotificationChannel(
+            CHANNEL, ui.c.getString(R.string.bubble_channel), NotificationManager.IMPORTANCE_LOW));
     PendingIntent home =
         PendingIntent.getActivity(
             this, 0, new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
@@ -87,17 +107,18 @@ public final class BubbleService extends Service {
             new Intent(this, BubbleService.class).setAction(STOP),
             PendingIntent.FLAG_IMMUTABLE);
     Notification notification =
-        new Notification.Builder(this, CHANNEL)
+        new Notification.Builder(ui.c, CHANNEL)
             .setSmallIcon(R.drawable.ic_meme_silhouette)
-            .setContentTitle(getString(R.string.bubble_notification, getString(R.string.app_name)))
-            .setContentText("轻触悬浮球搜标签或描述，拖动松手后自动靠边")
+            .setContentTitle(
+                ui.c.getString(R.string.bubble_notification, ui.c.getString(R.string.app_name)))
+            .setContentText(ui.c.getString(R.string.notification_hint))
             .setContentIntent(home)
             .setOngoing(true)
             .addAction(
                 new Notification.Action.Builder(
                         android.graphics.drawable.Icon.createWithResource(
                             this, R.drawable.cancel_drop),
-                        "关闭悬浮球",
+                        ui.c.getString(R.string.bubble_stop),
                         stop)
                     .build())
             .build();
@@ -106,15 +127,20 @@ public final class BubbleService extends Service {
         startForeground(9, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
       else startForeground(9, notification);
     } catch (IllegalStateException | SecurityException denied) {
-      stopSelf();
-      return;
+      return false;
     }
-    IntentFilter dismiss = new IntentFilter(Intent.ACTION_SCREEN_OFF);
-    // Listen for system navigation (Home, Recents, etc.). Never request dismissal of other apps.
-    dismiss.addAction(Intent.ACTION_CLOSE_SYSTEM_DIALOGS);
-    ContextCompat.registerReceiver(
-        this, dismissPicker, dismiss, ContextCompat.RECEIVER_NOT_EXPORTED);
-    foregroundReady = true;
+    return true;
+  }
+
+  private void refreshLanguage() {
+    Context localized = AppLanguage.localized(this);
+    String now = localized.getResources().getConfiguration().getLocales().toLanguageTags();
+    if (!foregroundReady || now.equals(languageTag)) return;
+    collapse();
+    ui = new Ui(localized);
+    languageTag = now;
+    if (bubble != null) bubble.setContentDescription(localized.getString(R.string.search_memes));
+    showNotification();
   }
 
   @Override
@@ -166,7 +192,7 @@ public final class BubbleService extends Service {
 
   private void addIcon() {
     bubble = ui.logo(R.drawable.ic_meme_cat);
-    bubble.setContentDescription("搜索表情");
+    bubble.setContentDescription(ui.c.getString(R.string.search_memes));
     bubble.setPadding(ui.dp(3), ui.dp(3), ui.dp(3), ui.dp(3));
     icon =
         new WindowManager.LayoutParams(
@@ -244,7 +270,7 @@ public final class BubbleService extends Service {
       wm.addView(bubble, icon);
       running = true;
     } catch (RuntimeException e) {
-      ui.toast("悬浮球无法显示，请检查悬浮窗权限");
+      ui.toast(ui.c.getString(R.string.bubble_unavailable));
       stopSelf();
     }
     Pocket.get(this).changed();
@@ -259,7 +285,7 @@ public final class BubbleService extends Service {
     int width = Math.min(screen.x - ui.dp(24), ui.dp(440));
     int maxHeight = Math.max(ui.dp(268), screen.y - ui.dp(96));
     shield =
-        new FrameLayout(this) {
+        new FrameLayout(ui.c) {
           private final int[] origin = new int[2];
           private int fullHeight, typingTop = -1;
           private boolean hadFocus;
@@ -351,11 +377,11 @@ public final class BubbleService extends Service {
         };
     shield.setMotionEventSplittingEnabled(false);
     shield.setOnClickListener(v -> collapse());
-    panel = new SearchPanel(this, this::collapse);
+    panel = new SearchPanel(ui.c, this, this::collapse);
     shield.addView(
         panel,
         new FrameLayout.LayoutParams(width, WRAP_CONTENT, Gravity.TOP | Gravity.CENTER_HORIZONTAL));
-    preview = new StickerPreview(this);
+    preview = new StickerPreview(ui.c);
     shield.addView(preview);
     WindowManager.LayoutParams w =
         new WindowManager.LayoutParams(
@@ -391,7 +417,7 @@ public final class BubbleService extends Service {
       bubble.setVisibility(View.GONE);
     } catch (RuntimeException e) {
       collapse();
-      ui.toast("请重新开启悬浮窗权限");
+      ui.toast(ui.c.getString(R.string.bubble_grant_again));
     }
   }
 
@@ -437,7 +463,7 @@ public final class BubbleService extends Service {
     if (!area.contains(y)) {
       getSystemService(InputMethodManager.class)
           .hideSoftInputFromWindow(shield.getWindowToken(), 0);
-      panel.tapHint("收起键盘后再试");
+      panel.tapHint(ui.c.getString(R.string.keyboard_retry));
       return;
     }
     panel.tapHint(null);
@@ -490,6 +516,7 @@ public final class BubbleService extends Service {
   @Override
   public void onConfigurationChanged(Configuration c) {
     super.onConfigurationChanged(c);
+    refreshLanguage();
     collapse();
     trackingIcon = false;
     if (bubble != null && bubble.isAttachedToWindow()) {
@@ -500,6 +527,8 @@ public final class BubbleService extends Service {
   @Override
   public void onDestroy() {
     running = false;
+    if (Build.VERSION.SDK_INT < 33)
+      AppLanguage.legacyPrefs(this).unregisterOnSharedPreferenceChangeListener(languageChange);
     snap.cancel();
     if (foregroundReady) unregisterReceiver(dismissPicker);
     collapse();

@@ -1996,7 +1996,7 @@ public class PocketTest {
     Uri original = db.list().get(0).uri;
     for (String name : new String[] {null, "图", "表情 123.GIF"}) {
       album.rows.get(1L).put("_display_name", name);
-      ClipData clip = PictureDrag.clipFor(db.list().get(0));
+      ClipData clip = PictureDrag.clipFor(app, db.list().get(0));
       assertEquals(original, clip.getItemAt(0).getUri());
       assertEquals("image/gif", clip.getDescription().getMimeType(0));
       assertEquals(
@@ -3049,7 +3049,7 @@ public class PocketTest {
           drag,
           "finish",
           org.robolectric.util.ReflectionHelpers.ClassParameter.from(boolean.class, true),
-          org.robolectric.util.ReflectionHelpers.ClassParameter.from(String.class, ""));
+          org.robolectric.util.ReflectionHelpers.ClassParameter.from(int.class, 0));
     }
     app.writes.submit(() -> {}).get(2, TimeUnit.SECONDS);
     assertEquals(
@@ -3298,7 +3298,7 @@ public class PocketTest {
       if (sticker.mime.equals("image/gif")) {
         checkGifDelivery(
             sticker,
-            PictureDrag.clipFor(sticker),
+            PictureDrag.clipFor(app, sticker),
             Files.readAllBytes(album.file(ContentUris.parseId(sticker.uri)).toPath()));
       }
     }
@@ -3455,6 +3455,233 @@ public class PocketTest {
         screenshot(dialog.getWindow().getDecorView(), "delete-confirm");
         dialog.getButton(AlertDialog.BUTTON_NEGATIVE).performClick();
       }
+    }
+  }
+
+  private PopupWindow languageMenu(SettingsActivity activity) throws Exception {
+    View button = activity.findViewById(R.id.language_dropdown);
+    waitFor(() -> button.getWidth() > 0);
+    button.performClick();
+    PopupWindow popup = ReflectionHelpers.getField(activity, "dropdown");
+    waitFor(() -> popup.isShowing() && popup.getContentView().getHeight() > 0);
+    return popup;
+  }
+
+  @Test
+  public void languagePickerPersistsUsingAndroidAndRestoresSystem() throws Exception {
+    PhotoImport.setGalleryDefault(app, Policy.COPY);
+    db.edit(savedSticker(), "猫猫 タグ cat", "偷看 • ちら見 • peeking");
+    Sticker saved = db.list().get(0);
+    for (AppLanguage option :
+        new AppLanguage[] {
+          AppLanguage.EN, AppLanguage.HANT, AppLanguage.JA, AppLanguage.HANS, AppLanguage.SYSTEM
+        }) {
+      try (var page = Robolectric.buildActivity(SettingsActivity.class).setup().visible()) {
+        SettingsActivity a = page.get();
+        PopupWindow popup = languageMenu(a);
+        View choices = popup.getContentView();
+        for (AppLanguage entry : AppLanguage.values()) {
+          TextView item = choices.findViewById(entry.id);
+          assertEquals(entry.label(a), item.getText().toString());
+          assertEquals(entry == AppLanguage.selected(a), item.isSelected());
+        }
+        if (option == AppLanguage.EN) {
+          View screen = a.findViewById(android.R.id.content);
+          Bitmap full =
+              Bitmap.createBitmap(screen.getWidth(), screen.getHeight(), Bitmap.Config.ARGB_8888);
+          Canvas canvas = new Canvas(full);
+          screen.draw(canvas);
+          Rect anchor = bounds(a.findViewById(R.id.language_dropdown));
+          canvas.translate(
+              anchor.right - bounds(screen).left - choices.getWidth(),
+              anchor.bottom - bounds(screen).top + a.ui.dp(6));
+          Paint surface = new Paint(Paint.ANTI_ALIAS_FLAG);
+          surface.setColor(Color.WHITE);
+          surface.setShadowLayer(a.ui.dp(11), 0, a.ui.dp(4), 0x30222039);
+          canvas.drawRoundRect(
+              0, 0, choices.getWidth(), choices.getHeight(), a.ui.dp(18), a.ui.dp(18), surface);
+          choices.draw(canvas);
+          savePreview(full, "language-menu");
+        }
+        choices.findViewById(option.id).performClick();
+        assertFalse(popup.isShowing());
+        assertEquals(option, AppLanguage.selected(a));
+        assertEquals(
+            option.tag,
+            a.getSystemService(LocaleManager.class).getApplicationLocales().toLanguageTags());
+      }
+    }
+    assertEquals(Policy.COPY, PhotoImport.galleryDefault(app));
+    assertEquals(saved.description, db.list().get(0).description);
+    assertEquals(saved.tags, db.list().get(0).tags);
+  }
+
+  @Test
+  public void languageMigratesOldChoiceWithoutOverwritingSystemPreference() {
+    SharedPreferences legacy = AppLanguage.legacyPrefs(app);
+    legacy.edit().putString("language_tag", "ja").apply();
+    AppLanguage.migrate(app);
+    assertEquals(AppLanguage.JA, AppLanguage.selected(app));
+    assertFalse(legacy.contains("language_tag"));
+    AppLanguage.HANT.apply(app);
+    legacy.edit().putString("language_tag", "en").apply();
+    AppLanguage.migrate(app);
+    assertEquals(AppLanguage.HANT, AppLanguage.selected(app));
+    AppLanguage.SYSTEM.apply(app);
+    assertEquals(AppLanguage.SYSTEM, AppLanguage.selected(app));
+  }
+
+  @Test
+  public void languageRefreshesExistingBubbleOnSystemChange() throws Exception {
+    try (FloatingIcon icon = new FloatingIcon()) {
+      assertEquals("搜索表情", icon.view.getContentDescription().toString());
+      icon.host.expand();
+      RuntimeEnvironment.setQualifiers("ja-rJP-w393dp-h850dp-xhdpi");
+      icon.host.onConfigurationChanged(app.getResources().getConfiguration());
+      assertNull(ReflectionHelpers.getField(icon.host, "panel"));
+      assertEquals("画像を検索", icon.view.getContentDescription().toString());
+      Notification updated = Shadows.shadowOf((Service) icon.host).getLastForegroundNotification();
+      assertEquals("フローティング検索をオフ", updated.actions[0].title.toString());
+      icon.host.expand();
+      SearchPanel panel = ReflectionHelpers.getField(icon.host, "panel");
+      assertEquals("タグや説明を検索", panel.query.getHint().toString());
+    } finally {
+      RuntimeEnvironment.setQualifiers("zh-rCN-w393dp-h850dp-xhdpi");
+    }
+  }
+
+  @Test
+  public void languageResourceFallbackAndLegacyWrappers() {
+    assertEquals("设置", AppLanguage.HANS.wrap(app).getString(R.string.settings));
+    assertEquals("繁體中文", AppLanguage.from(Locale.forLanguageTag("zh-HK")).label(app));
+    assertEquals("從相簿匯入", AppLanguage.HANT.wrap(app).getString(R.string.import_title));
+    assertEquals("Gallery imports", AppLanguage.EN.wrap(app).getString(R.string.import_settings));
+    assertEquals("取り込み方法", AppLanguage.JA.wrap(app).getString(R.string.import_settings));
+    assertEquals("设置", AppLanguage.SYSTEM.wrap(app).getString(R.string.settings));
+    assertEquals(AppLanguage.HANS, AppLanguage.from(Locale.forLanguageTag("zh-SG")));
+    assertEquals(AppLanguage.HANT, AppLanguage.from(Locale.forLanguageTag("zh-MO")));
+    assertEquals(AppLanguage.HANS, AppLanguage.from(Locale.forLanguageTag("zh-Hans-HK")));
+    assertEquals(AppLanguage.JA, AppLanguage.from(Locale.JAPAN));
+    assertEquals(AppLanguage.EN, AppLanguage.from(Locale.UK));
+  }
+
+  @Test
+  @Config(qualifiers = "de-rDE-w360dp-h740dp-xhdpi")
+  public void languageFallsBackToEnglish() {
+    assertEquals("Gallery imports", app.getString(R.string.import_settings));
+    assertEquals("Cancel", app.getString(R.string.cancel));
+    assertEquals("Save to Memeo", app.getString(R.string.save_to_app));
+  }
+
+  @Test
+  @Config(qualifiers = "en-rUS-w320dp-h568dp-port-mdpi")
+  public void languageEnglishCompact() throws Exception {
+    checkTranslatedPages(
+        "en-small",
+        "Settings",
+        "Language",
+        "Save",
+        "Tags or description",
+        "Memeo · Floating search is on",
+        "Copy");
+  }
+
+  @Test
+  @Config(qualifiers = "en-rUS-w393dp-h850dp-xhdpi")
+  public void languageEnglish() throws Exception {
+    checkTranslatedPages(
+        "en",
+        "Settings",
+        "Language",
+        "Save",
+        "Tags or description",
+        "Memeo · Floating search is on",
+        "Copy");
+  }
+
+  @Test
+  @Config(qualifiers = "zh-rTW-w393dp-h850dp-xhdpi")
+  public void languageTraditionalChinese() throws Exception {
+    checkTranslatedPages("hant", "設定", "語言", "儲存", "搜尋標籤或描述", "Memeo · 懸浮球已開啟", "複製");
+  }
+
+  @Test
+  @Config(qualifiers = "ja-rJP-w393dp-h850dp-xhdpi")
+  public void languageJapanese() throws Exception {
+    checkTranslatedPages("ja", "設定", "言語", "保存", "タグや説明を検索", "Memeo · フローティング検索がオンです", "コピー");
+  }
+
+  private void checkTranslatedPages(
+      String name,
+      String setting,
+      String language,
+      String save,
+      String search,
+      String notification,
+      String copy)
+      throws Exception {
+    try (var page = Robolectric.buildActivity(SettingsActivity.class).setup().visible()) {
+      SettingsActivity a = page.get();
+      View root = a.findViewById(android.R.id.content);
+      waitFor(() -> root.getWidth() > 0);
+      assertNotNull(find(root, TextView.class, setting));
+      assertNotNull(find(root, TextView.class, language));
+      screenshot(root, "settings-" + name);
+      assertEquals(1, ((TextView) a.findViewById(R.id.language_dropdown)).getLineCount());
+      assertEquals(1, ((TextView) a.findViewById(R.id.import_dropdown)).getLineCount());
+    }
+    Uri source = localPhoto("DCIM/Camera/");
+    try (var page = openPhoto(source, app.getPackageName())) {
+      SaveActivity a = page.get();
+      waitFor(
+          () ->
+              ShadowDialog.getLatestDialog() != null && ShadowDialog.getLatestDialog().isShowing());
+      Dialog dialog = ShadowDialog.getLatestDialog();
+      View content = dialog.getWindow().getDecorView();
+      waitFor(() -> content.getWidth() > 0);
+      assertNotNull(find(content, TextView.class, copy));
+      screenshot(content, "import-" + name);
+      dialog.findViewById(R.id.import_confirm).performClick();
+      View root = a.findViewById(android.R.id.content);
+      TextView action = a.findViewById(R.id.import_save);
+      assertEquals(save, action.getText().toString());
+      waitFor(() -> action.isEnabled() && root.getWidth() > 0);
+      screenshot(root, "save-" + name);
+      ((EditText) a.findViewById(R.id.sticker_tags)).setText("猫猫 タグ cat");
+      action.performClick();
+      waitFor(a::isFinishing);
+    }
+    assertEquals("猫猫 タグ cat", db.list().get(0).tags);
+    try (FloatingIcon icon = new FloatingIcon();
+        var home = Robolectric.buildActivity(MainActivity.class).setup().visible()) {
+      View root = home.get().findViewById(android.R.id.content);
+      SearchPanel gallery = find(root, SearchPanel.class, null);
+      waitFor(() -> gallery.grid.getCount() == 1 && root.getWidth() > 0);
+      assertEquals(search, gallery.query.getHint().toString());
+      Notification n = Shadows.shadowOf((Service) icon.host).getLastForegroundNotification();
+      assertEquals(notification, n.extras.getCharSequence(Notification.EXTRA_TITLE).toString());
+      screenshot(root, "home-" + name);
+      icon.host.expand();
+      SearchPanel panel = ReflectionHelpers.getField(icon.host, "panel");
+      waitFor(() -> panel != null && panel.getWidth() > 0 && panel.grid.getCount() == 1);
+      assertEquals(search, panel.query.getHint().toString());
+      screenshot(panel, "panel-" + name);
+      assertTrue(
+          panel.query.getPaint().measureText(search)
+              <= panel.query.getWidth()
+                  - panel.query.getCompoundPaddingStart()
+                  - panel.query.getCompoundPaddingEnd()
+                  + 1);
+      home.get().confirmDelete(db.list().get(0), () -> fail("Preview must not delete"));
+      AlertDialog deletion = ShadowAlertDialog.getLatestAlertDialog();
+      assertEquals(
+          app.getString(R.string.confirm_delete),
+          deletion.getButton(AlertDialog.BUTTON_POSITIVE).getText().toString());
+      waitFor(() -> deletion.getWindow().getDecorView().getWidth() > 0);
+      screenshot(deletion.getWindow().getDecorView(), "delete-" + name);
+      deletion.getButton(AlertDialog.BUTTON_NEGATIVE).performClick();
+      waitFor(() -> !deletion.isShowing());
+      assertEquals(1, db.list().size());
     }
   }
 }
