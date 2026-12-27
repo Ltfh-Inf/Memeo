@@ -1,62 +1,76 @@
-<p align="center"><img src="docs/images/memeo.png" alt="Memeo" width="88" height="88"></p>
+<p align="center">
+  <strong>English</strong>　·　<a href="https://github.com/Ltfh-Inf/Memeo/blob/main/README_zh_CN.md">简体中文</a>　·　<a href="https://github.com/Ltfh-Inf/Memeo/blob/main/README_zh_TW.md">繁體中文</a>　·　<a href="https://github.com/Ltfh-Inf/Memeo/blob/main/README_ja.md">日本語</a>
+</p>
+
+<p align="center">
+  <img src="./docs/images/memeo.png" alt="Memeo cat with a magnifying glass" width="76" height="76">
+</p>
 
 <h1 align="center">Memeo</h1>
 
-<p align="center">Find your meme in no time.</p>
-
-<p align="center"><strong>English</strong>　·　<a href="./README_zh_CN.md">简体中文</a>　·　<a href="./README_zh_TW.md">繁體中文</a>　·　<a href="./README_ja.md">日本語</a></p>
-
-<p align="center">
-  <img src="docs/images/version.svg" alt="v0.2.45">
-  <img src="docs/images/android.svg" alt="Android 8.0+">
-  <a href="./LICENSE"><img src="docs/images/license.svg" alt="MITNC-1.0"></a>
-</p>
-
-<p align="center"><a href="#features">Features</a> · <a href="#quick-start">Quick start</a> · <a href="#compatibility">Compatibility</a> · <a href="#build-from-source">Build from source</a></p>
-
 <p align="center">
   <strong>You can picture the perfect meme. But can you find it among the thousands you’ve saved?</strong><br>
-  Skip the endless scroll through your gallery. Save your memes in Memeo and <strong>find the one you want in an instant!</strong>
+  Skip the endless scroll through your gallery. Save your memes in Memeo and <strong>find the one you want in no time!</strong>
+</p>
+
+<p align="center">
+  <a href="https://github.com/Ltfh-Inf/Memeo/releases/download/v0.2.45/Memeo-0.2.45.apk"><img src="./docs/images/download-en.svg" alt="Download APK v0.2.45" width="274" height="46"></a>
+  &nbsp;
+  <a href="https://github.com/Ltfh-Inf/Memeo/releases/latest"><img src="./docs/images/release-log-en.svg" alt="Release notes" width="178" height="46"></a>
+</p>
+
+<p align="center">
+  <sub>Android 8.0+　·　1.77 MiB　·　<a href="#license">MITNC-1.0</a></sub>
 </p>
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/images/hero-en-night.png">
-    <img src="docs/images/hero-en-light.png" width="96%" alt="Tag a cat meme, open the floating search bubble in a sample chat and search for “cat melon”">
+    <source media="(prefers-color-scheme: dark)" srcset="./docs/images/hero-en-night.png">
+    <img src="./docs/images/hero-en-light.png" width="100%" alt="Tag a cat meme and search for “cat melon” from the floating bubble in a chat">
   </picture>
-  <br><sub>The preview uses a fictional group chat and sample memes.</sub>
+  <br><sub>Save it as “A black cat eating watermelon”. Next time, even “melon” will find it.</sub>
+</p>
+
+<p align="center">
+  <a href="#features">Features</a> · <a href="#quick-start">Quick start</a> · <a href="#batch-editing">Batch editing</a> · <a href="#compatibility">Compatibility</a> · <a href="#installation-and-updates">Installation and updates</a> · <a href="#build-from-source">Build from source</a> · <a href="#support">Support Memeo</a>
 </p>
 
 ## Features
 
-- **Search with what you remember.** Tag an image `cat` or add a description like “A black cat eating watermelon”. Search by keyword to find the meme.
-- **Stay in the conversation.** Open the floating bubble to see your nine most used memes and frequently used tags. Leave the search field blank to page through your library.
-- **Keep your library local.** Organizing, searching and dragging memes works offline. Memeo never reads your chats or requires an accessibility service. It contacts GitHub only when you check for or download an update.
+- **Search with what you remember.** Use spaces between keywords to search tags and descriptions together. In `cat melon`, “cat” can match a tag and “melon” can match the description.
+- **Stay in the conversation.** Tap the floating bubble to see your frequent tags and nine most used memes. Drag a meme straight into the chat.
+- **Organize several memes at once.** Save a set with the same tags and description. When you edit a batch, review only the images that will change.
+- **Use Memeo offline.** Organize, search and drag images on your device. Memeo never reads your chats or requires an accessibility service.
 
 ## Quick start
 
-### ① Save a meme
+1. **Save.** Tap **+** at the bottom of the home screen to choose images from your gallery, or choose **Save to Memeo** from another app’s share menu. Enter a tag or a description and tap **Save**.
+2. **Find.** Tap **Enable** on the home screen and allow Memeo to display over other apps. Back in your chat, tap the bubble and enter a keyword.
+3. **Send.** Touch a meme and drag right away. Once the panel moves aside, release over the chat history. To cancel, drag to the bottom of the screen and release when the bar turns red.
 
-Tap **+** at the bottom of Memeo’s home screen to pick an image from your gallery, or choose **Save to Memeo** from another app’s share menu. Add a tag or a description and tap **Save**.
+**Want a closer look?** Press and hold a meme in the floating panel. Slide to another meme to preview it, then lift your finger to close the preview. Leave the search field empty to browse your entire library page by page.
 
-Select multiple images to give them the same tags and description. A batch skips files already in Memeo. Selecting one saved file opens its editor. Separate files stay separate even when their contents match.
+## Batch editing
 
-### ② Find a meme
+Press and hold a meme on the home screen to start selecting images. Tap **Edit tags** or **Edit descriptions** at the bottom. Your selection carries over between searches. **Select all** applies to the current results only.
 
-Tap **Enable** on Memeo’s home screen to turn on the floating bubble. Back in your chat, tap the bubble and type a keyword you remember.
+<p align="center">
+  <a href="./docs/images/batch-en.svg"><img src="./docs/images/batch-en.svg" width="100%" alt="Select four memes, add a tag to two of them or append a description to all four"></a>
+  <br><sub>Two of the four memes already have the “fave” tag. When you add it, only the other two appear in the preview and get updated.</sub>
+</p>
 
-### ③ Send a meme
+- **Edit tags.** Add or remove tags, replace a specific tag, or overwrite all tags. Adding a tag twice won’t create a duplicate.
+- **Edit descriptions.** Append text on a new line, overwrite descriptions or clear them. Memeo skips images that would have neither tags nor a description.
+- **Made a mistake?** Tap **Undo** after saving to reverse the last batch edit. Undo is available until you leave selection mode.
 
-Touch the meme and start dragging right away. Once the panel moves aside, release over the message history to send it without leaving the conversation.
+<details>
+<summary>What happens to originals and previously saved files during a batch import?</summary>
 
-**Tips**
+New images share the same tags and description. For eligible photos, **Copy** leaves the original in place and **Move** transfers it to the Memeo album. Change the default in **Settings → Gallery imports**.
 
-- **Batch edit** — Hold a meme on the home screen to select several. Edit tags or descriptions, preview the changes on each image and undo the last edit.
-- **Preview** — Press and hold to enlarge a meme. Slide to another meme to preview it, then lift your finger to close the preview.
-- **Cancel** — Drag to the bottom of the screen and release when the cancel bar turns red.
-- **Frequently used memes** — Open the bubble with the search field empty to see your nine most used memes.
+Selecting a single file already in Memeo opens its editor. Batch imports skip saved files and keep their existing tags and descriptions. Separate files can be saved individually even if their contents match.
 
-For first-time setup, overlay permissions and gallery import options, see the [user guide in Simplified Chinese](./使用说明.md).
+</details>
 
 ## Compatibility
 
@@ -68,12 +82,10 @@ For first-time setup, overlay permissions and gallery import options, see the [u
 | iOS | No native app |
 | macOS | No native app |
 | Windows | No native app |
-| Linux | No native app |
-| HarmonyOS NEXT | No native app |
 
 ### Interface languages
 
-Memeo follows your system preferences and falls back to English if none of your preferred languages are supported. To switch manually, open **Settings → Language**.
+Memeo follows your system language by default. If none of your preferred languages are supported, it uses English. You can switch languages in the app.
 
 | Language | Language menu |
 | --- | :---: |
@@ -84,58 +96,58 @@ Memeo follows your system preferences and falls back to English if none of your 
 
 ### Chat apps
 
-These results cover dragging images from Memeo’s floating bubble into a chat on Android. Behavior may vary by OS and app version.
+These results cover dragging images from Memeo’s floating panel into a chat on Android. Behavior may vary by system and app version.
 
 | App | Still images | Animated GIFs |
 | --- | :---: | :---: |
-| QQ | ✅ Sent | ✅ Plays in chat |
-| WeChat | ✅ Sent | ⚠️ May appear as a still image or fail to send |
+| QQ | ✅ Can send | ✅ Plays in chat |
+| WeChat | ✅ Can send | ⚠️ May appear as a still image or fail to send |
 | Telegram | Untested | Untested |
 | Facebook | Untested | Untested |
-| Messenger | Untested | Untested |
 | WhatsApp | Untested | Untested |
 | Discord | Untested | Untested |
-| LINE | Untested | Untested |
-| Instagram | Untested | Untested |
-| Signal | Untested | Untested |
 
-Untested apps may work if they accept images dragged from other Android apps. Check the conversation before retrying to avoid sending a duplicate.
+**Sending GIFs in WeChat**　To keep the animation, tap **+ → Album** in your chat and select the original GIF from the `memeo` album.
 
-## Use and sharing
+## Installation and updates
 
-You choose which images to add and who receives them. Memeo does not supply memes. Respect copyright, privacy and the rules of the app you share to. You are responsible for your actions under applicable law.
+Download the APK from the [latest release](https://github.com/Ltfh-Inf/Memeo/releases/latest). You only need the APK. Memeo handles `version.json` automatically.
 
-Open **Settings → Disclaimer** to review the full notice at any time. **Settings → About** includes help, version details, the project license and third-party notices. Both pages work offline.
+Already using Memeo? Go to **Settings → About → Check for updates**. Choose **Open GitHub** to see the release or **Update now** to download and verify the APK in the app. Android will ask you to confirm installation. If an older version can’t check for updates, install the latest APK over your current version.
 
-**Check for updates** in **Settings → About**. When a newer version is available, choose **Open GitHub** to view its [release page](https://github.com/Ltfh-Inf/Memeo/releases/latest) or **Update now** to download and verify the APK in Memeo. Android asks you to confirm installation. If you use 0.2.39 or earlier, install the first upgrade manually.
+See the [user guide in Simplified Chinese](https://github.com/Ltfh-Inf/Memeo/blob/main/使用说明.md) for first-time setup, overlay permissions and gallery import options.
 
 ## Build from source
 
-With JDK 17 and Android SDK 35 installed, run `./gradlew :app:assembleDebug` from the repository root. The debug APK appears in `app/build/outputs/apk/debug/`. See the [developer notes in Simplified Chinese](./docs/development.md) for tests and signing.
+Install JDK 17 and Android SDK 35, then run this command from the repository root.
+
+```sh
+./gradlew :app:assembleDebug
+```
+
+The debug APK is written to `app/build/outputs/apk/debug/`. For tests and signing, see the [developer notes in Simplified Chinese](https://github.com/Ltfh-Inf/Memeo/blob/main/docs/development.md).
+
+<a name="support"></a>
 
 ## ❤️ Support Memeo
 
-If Memeo has helped you spend less time scrolling through your gallery and get a few more jokes in before the moment passes, give the project a star ⭐!
+If Memeo has helped you spend less time scrolling and get a few more jokes in before the moment passes, give the project a [star ⭐](https://github.com/Ltfh-Inf/Memeo)! Found a bug or have a feature idea? Let me know in [Issues](https://github.com/Ltfh-Inf/Memeo/issues).
 
-You can also buy me a coffee ☕ to support ongoing development.
+<details>
+<summary>Buy the developer a coffee ☕</summary>
 
-Found a bug or have an idea for a new feature? Let me know in [Issues](https://github.com/Ltfh-Inf/Memeo/issues).
+Your support helps me build new features, fix bugs and improve translations. It can also cover Google Play and Apple developer account fees and help bring Memeo to iOS, macOS and Windows.
 
-**Every contribution helps Memeo grow.** Here’s what your support can help me do.
+WeChat Pay and Alipay QR codes are coming later. Contributions are optional and have no effect on how you use Memeo.
 
-- 🏪 Cover Google Play and Apple developer account fees and work toward publishing Memeo in both stores.
-- 💻 Bring Memeo to iOS, macOS and Windows.
-- 🛠️ Build new features, fix bugs and make Memeo easier to use.
-- 🌍 Add more languages and improve translations for users around the world.
+</details>
 
-| WeChat Pay | Alipay |
-| :---: | :---: |
-| <img src="docs/images/memeo.png" alt="" width="108"><br>QR code pending | <img src="docs/images/memeo.png" alt="" width="108"><br>QR code pending |
+## Use and sharing
 
-Thank you for every star ⭐, every suggestion and every cup of coffee ☕.
+Memeo does not supply memes. You decide which images to import and whom to share them with. You are responsible for how you use them. Respect copyright, privacy, image rights and the rules of the receiving platform.
 
-*Donations are entirely optional and have no effect on how you use Memeo.*
+See **Settings → Disclaimer** for the full notice. Memeo only connects to GitHub when you check for or download an update. The illustrations use sample memes and a fictional group chat.
 
 ## License
 
-This project is licensed under the [MIT + NO CLAUDE License (MITNC-1.0)](./LICENSE).
+This project uses the [MIT + NO CLAUDE License (MITNC-1.0)](https://github.com/Ltfh-Inf/Memeo/blob/main/LICENSE).

@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="137" height="46" viewBox="0 0 137 46" role="img" aria-label="更新履歴">
+  <rect x=".65" y=".65" width="135.7" height="44.7" rx="11" fill="#f6f4ff" stroke="#d6cff3" stroke-width="1.3"/>
+  <text x="19" y="29" font-family="-apple-system,BlinkMacSystemFont,'Hiragino Sans','Yu Gothic','Noto Sans CJK JP',sans-serif" fill="#5141bd" font-weight="600" font-size="17">更新履歴</text>
+  <path d="M100 29l12-12m-11 0h11v11" stroke="#5141bd" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+</svg>
