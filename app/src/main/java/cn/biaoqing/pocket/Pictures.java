@@ -11,6 +11,10 @@ import java.io.*;
 import java.nio.ByteBuffer;
 
 final class Pictures {
+  static Bitmap still(Context context, File file, int max) throws IOException {
+    return ((BitmapDrawable) load(context, file, null, max, false)).getBitmap();
+  }
+
   private static Drawable load(Context c, File file, Uri uri, int max, boolean animate)
       throws IOException {
     if (Build.VERSION.SDK_INT >= 28) {

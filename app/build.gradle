@@ -1,6 +1,21 @@
 plugins { id 'com.android.application' }
 
+def armAbis = ['arm64-v8a', 'armeabi-v7a']
 android {
+    splits {
+        abi {
+            enable true
+            reset()
+            include(*armAbis)
+            universalApk false
+        }
+    }
+    packaging.jniLibs.useLegacyPackaging = true
+    buildTypes.release {
+        minifyEnabled true
+        shrinkResources true
+        proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
+    }
     namespace 'cn.biaoqing.pocket'
     compileSdk 35
     buildFeatures { buildConfig = true }
@@ -11,8 +26,8 @@ android {
         applicationId 'cn.biaoqing.pocket'
         minSdk 26
         targetSdk 35
-        versionCode 49
-        versionName '0.2.46'
+        versionCode 50
+        versionName '0.2.47'
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
@@ -20,6 +35,8 @@ android {
     }
 }
 dependencies {
+    implementation 'com.google.mlkit:text-recognition-chinese:16.0.1'
+    implementation 'androidx.exifinterface:exifinterface:1.4.2'
     implementation 'androidx.core:core:1.13.1'
     testImplementation 'junit:junit:4.13.2'
     testImplementation "org.robolectric:robolectric:4.14.1"
@@ -44,26 +61,46 @@ if (new File(signingDir, 'pocket.p12').exists() && new File(signingDir, 'passwor
         buildTypes.release.signingConfig signingConfigs.localRelease
     }
 
-    // Package the signed universal APK and its manifest together, ready for GitHub Releases.
+    // Both signed APKs share the same version. Only the device ABI selects the download.
     androidComponents.onVariants(androidComponents.selector().withBuildType('release')) { variant ->
         def apkDir = variant.artifacts.get(com.android.build.api.artifact.SingleArtifact.APK.INSTANCE)
         def loader = variant.artifacts.getBuiltArtifactsLoader()
         def version = android.defaultConfig.versionName
+        def code = android.defaultConfig.versionCode
         def notes = rootProject.file("release-notes/${version}.json")
         def output = layout.buildDirectory.dir("outputs/github/v${version}")
         def assets = tasks.register('githubReleaseAssets') {
+            inputs.property('abis', armAbis)
+            inputs.property('releaseCode', code)
             inputs.dir(apkDir)
             inputs.file(notes)
             outputs.dir(output)
             doLast {
                 def packages = loader.load(apkDir.get())?.elements
-                if (packages?.size() != 1) throw new GradleException('Expected one universal APK')
-                def info = packages.first()
-                def apk = new File(info.outputFile)
-                if (info.versionName != version || !(version ==~ /[0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9}/) ||
-                        info.versionCode <= 0 || apk.name.endsWith('-unsigned.apk') ||
-                        apk.length() <= 0 || apk.length() > 128L * 1024 * 1024) {
-                    throw new GradleException('Invalid release version, APK size or signing configuration')
+                if (packages?.size() != armAbis.size() || code <= 0 ||
+                        !(version ==~ /[0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9}/)) {
+                    throw new GradleException('Expected two signed ARM APKs with a valid version')
+                }
+                def binaries = [:]
+                def apks = [:]
+                packages.each { info ->
+                    def abi = info.filters.find { it.filterType.name() == 'ABI' }?.identifier
+                    def apk = new File(info.outputFile)
+                    if (!armAbis.contains(abi) || apks.containsKey(abi) ||
+                            info.versionName != version || info.versionCode != code ||
+                            apk.name.endsWith('-unsigned.apk') ||
+                            apk.length() <= 0 || apk.length() > 128L * 1024 * 1024) {
+                        throw new GradleException("Invalid APK for ${abi}")
+                    }
+                    new java.util.zip.ZipFile(apk).withCloseable { zip ->
+                        def libs = zip.entries().findAll { it.name.startsWith('lib/') && it.name.endsWith('.so') }
+                        if (libs.isEmpty() || !libs.every { it.name.startsWith("lib/${abi}/") })
+                            throw new GradleException("Native libraries do not match ${abi}")
+                    }
+                    def sha = java.security.MessageDigest.getInstance('SHA-256')
+                    apk.eachByte(65536) { bytes, count -> sha.update(bytes, 0, count) }
+                    apks[abi] = [size: apk.length(), sha256: sha.digest().encodeHex().toString()]
+                    binaries["Memeo-${version}-${abi}.apk".toString()] = apk
                 }
                 def changelog = new groovy.json.JsonSlurper().parse(notes, 'UTF-8')
                 ['zh-CN', 'zh-TW', 'en', 'ja'].each { key ->
@@ -72,15 +109,14 @@ if (new File(signingDir, 'pocket.p12').exists() && new File(signingDir, 'passwor
                         throw new GradleException("Missing or invalid release notes for ${key}")
                     }
                 }
-                def sha = java.security.MessageDigest.getInstance('SHA-256')
-                apk.eachByte(65536) { bytes, count -> sha.update(bytes, 0, count) }
-                def manifest = [version: version, versionCode: info.versionCode, size: apk.length(),
-                                sha256: sha.digest().encodeHex().toString(), changelog: changelog]
+                def manifest = [version: version, versionCode: code, apks: apks, changelog: changelog]
                 def json = groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson(manifest), true)
                 if (json.getBytes('UTF-8').length >= 128 * 1024) throw new GradleException('Manifest too large')
                 def dir = output.get().asFile
-                java.nio.file.Files.copy(apk.toPath(), new File(dir, "Memeo-${version}.apk").toPath(),
-                        java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+                binaries.each { name, apk ->
+                    java.nio.file.Files.copy(apk.toPath(), new File(dir, name).toPath(),
+                            java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+                }
                 new File(dir, 'version.json').setText(json + '\n', 'UTF-8')
             }
         }

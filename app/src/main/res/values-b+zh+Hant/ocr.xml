@@ -1,0 +1,16 @@
+<resources>
+    <string name="ocr_title">自動辨識圖片文字</string>
+    <string name="ocr_explain">離線辨識並填入描述，保留手動輸入的內容。</string>
+    <string name="ocr_batch">本次逐張辨識文字</string>
+    <string name="ocr_shared">新圖片共用標籤，逐張辨識文字。略過已收錄的檔案。</string>
+    <string name="ocr_move">可移動的原圖將移至「memeo」。逐張辨識文字，略過已收錄的檔案。</string>
+    <string name="ocr_batch_hint">留空逐張辨識，填寫後整批共用</string>
+    <string name="ocr_reading">正在離線辨識文字…</string>
+    <string name="ocr_failed">辨識未完成，可手動填寫</string>
+    <string name="ocr_empty">未辨識到文字</string>
+    <string name="ocr_progress">已處理 %1$d / %2$d 張</string>
+    <string name="ocr_review">查看結果</string>
+    <string name="ocr_results">辨識結果</string>
+    <string name="ocr_edit_hint">點選圖片即可修改描述，僅影響本次新增。</string>
+    <string name="ocr_privacy">Google ML Kit 在裝置上辨識文字，無需連網下載模型。辨識時圖片和文字保留在裝置上。連網後，SDK 可能向 Google 傳送使用情況和效能資料。可在設定中關閉自動辨識。</string>
+</resources>

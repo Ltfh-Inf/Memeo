@@ -28,6 +28,12 @@ public final class SaveActivity extends EntryActivity {
   private Sticker editing;
   private TextView save, status, requirement, delete;
   private EditText tags, description;
+  private TextScan scan;
+  private TextView scanStatus, review;
+  private Switch batchScan;
+  private LinearLayout scanRow;
+  private TextReview textReview;
+  private boolean descriptionTouched, waitingForText, singleStarted;
   private ImageView preview;
   private LinearLayout common, chosen;
   private HorizontalScrollView chosenStrip;
@@ -75,7 +81,18 @@ public final class SaveActivity extends EntryActivity {
       pendingRemember = state.getBoolean("pendingRemember");
     }
     if (selected.size() > 1) grid = new ImportGrid(this, this::selectionChanged);
+    scan =
+        getLastNonConfigurationInstance() instanceof TextScan retained
+            ? retained
+            : new TextScan(pocket);
+    descriptionTouched = state != null && state.getBoolean("descriptionTouched");
+    waitingForText = state != null && state.getBoolean("waitingForText");
     setup(edit);
+    if (batchScan != null) {
+      batchScan.setChecked(
+          state == null ? OfflineText.enabled(this) : state.getBoolean("batchScan"));
+      batchScan.setOnCheckedChangeListener((button, checked) -> selectionChanged());
+    }
     if (grid != null && getLastNonConfigurationInstance() instanceof BatchWriter retained) {
       writer = retained;
       batchPolicy = writer.policy;
@@ -181,7 +198,49 @@ public final class SaveActivity extends EntryActivity {
     description.setMinLines(3);
     description.setImeOptions(EditorInfo.IME_FLAG_NO_EXTRACT_UI);
     ui.block(form, description, WRAP_CONTENT);
-    ui.change(description, () -> requirement.setTextColor(MUTED));
+    ui.change(
+        description,
+        () -> {
+          requirement.setTextColor(MUTED);
+          if (writing || !description.isEnabled()) return;
+          if (grid != null) selectionChanged();
+          else {
+            descriptionTouched = true;
+            scan.stop();
+            scanRow.setVisibility(View.GONE);
+          }
+        });
+    if (grid != null) {
+      ui.gap(form, 8);
+      batchScan = new Switch(this);
+      batchScan.setId(R.id.ocr_batch);
+      batchScan.setText(R.string.ocr_batch);
+      batchScan.setTextColor(INK);
+      batchScan.setTextSize(15);
+      batchScan.setSwitchPadding(ui.dp(8));
+      batchScan.setMinHeight(ui.dp(46));
+      batchScan.setSaveEnabled(false);
+      ui.block(form, batchScan, WRAP_CONTENT);
+    }
+    scanRow = ui.box(false);
+    scanRow.setVisibility(View.GONE);
+    scanStatus = ui.text("", 13, MUTED, false);
+    scanStatus.setId(R.id.ocr_status);
+    scanStatus.setPadding(0, ui.dp(8), 0, ui.dp(8));
+    ui.fill(scanRow, scanStatus, WRAP_CONTENT);
+    review =
+        ui.button(
+            getString(R.string.ocr_review),
+            TINT,
+            VIOLET,
+            v -> {
+              textReview = new TextReview(this, grid.selected(), scan.results);
+              textReview.show();
+            });
+    review.setId(R.id.ocr_results);
+    review.setVisibility(View.GONE);
+    scanRow.addView(review);
+    ui.block(form, scanRow, WRAP_CONTENT);
     ui.gap(form, 12);
     ui.weight(root, scroll);
     ui.root(this, root);
@@ -325,15 +384,32 @@ public final class SaveActivity extends EntryActivity {
   }
 
   private void selectionChanged() {
-    if (batchPolicy == null || writing) return;
+    if (batchPolicy == null || writing || writer != null) return;
     int remaining = grid.eligible();
     boolean hasMove =
         grid.selected().stream().anyMatch(it -> it.plan.mode == PhotoImport.Mode.MOVE);
+    boolean shared = !Tags.cleanDescription(description.getText().toString()).isEmpty();
+    batchScan.setEnabled(remaining > 0 && !shared);
+    batchScan.setAlpha(batchScan.isEnabled() ? 1f : .5f);
+    boolean recognize = batchScan.isEnabled() && batchScan.isChecked();
+    description.setHint(recognize ? R.string.ocr_batch_hint : R.string.description_hint);
+    boolean moving = hasMove && batchPolicy == Policy.MOVE;
     status.setText(
         remaining == 0
             ? R.string.batch_nothing
-            : hasMove && batchPolicy == Policy.MOVE ? R.string.batch_move : R.string.batch_shared);
+            : recognize
+                ? (moving ? R.string.ocr_move : R.string.ocr_shared)
+                : moving ? R.string.batch_move : R.string.batch_shared);
     enableEditor();
+    if (recognize) {
+      scan.select(grid.selected(), this::scanChanged);
+      if (waitingForText) waitForScan();
+      scanChanged();
+    } else {
+      waitingForText = false;
+      scan.stop();
+      scanRow.setVisibility(View.GONE);
+    }
     if (remaining == 0) {
       save.setEnabled(false);
       save.setAlpha(.45f);
@@ -385,6 +461,67 @@ public final class SaveActivity extends EntryActivity {
     description.setEnabled(true);
     save.setEnabled(true);
     save.setAlpha(1f);
+    if (grid == null
+        && editing == null
+        && !singleStarted
+        && !descriptionTouched
+        && description.length() == 0
+        && OfflineText.enabled(this)) {
+      singleStarted = true;
+      scanRow.setVisibility(View.VISIBLE);
+      scanStatus.setText(R.string.ocr_reading);
+      scan.single(image, this::scanChanged);
+    }
+    if (grid == null && waitingForText) {
+      if (singleStarted) waitForScan();
+      else waitingForText = false;
+    }
+  }
+
+  private void scanChanged() {
+    if (isDestroyed() || isFinishing() || writing) return;
+    int left = scan.remaining();
+    scanRow.setVisibility(View.VISIBLE);
+    if (grid == null) {
+      if (descriptionTouched || description.length() > 0) return;
+      TextScan.Result answer = scan.results.get(Uri.EMPTY);
+      if (!answer.text.isEmpty()) {
+        description.setText(answer.text);
+        scanRow.setVisibility(View.GONE);
+      } else {
+        scanStatus.setText(answer.digest == null ? R.string.ocr_failed : R.string.ocr_empty);
+      }
+    } else {
+      int total = grid.eligible();
+      String progress =
+          scan.unavailable()
+              ? getString(R.string.ocr_failed)
+              : getString(R.string.ocr_progress, Math.max(0, total - left), total);
+      scanStatus.setText(progress);
+      if (waitingForText) status.setText(progress);
+      review.setVisibility(left == 0 && !waitingForText ? View.VISIBLE : View.GONE);
+    }
+    if (waitingForText && left == 0) {
+      waitingForText = false;
+      save.setEnabled(true);
+      save.setText(R.string.save);
+      tags.setEnabled(true);
+      description.setEnabled(true);
+      save();
+    }
+  }
+
+  private void waitForScan() {
+    waitingForText = true;
+    save.setEnabled(false);
+    save.setText(R.string.saving);
+    tags.setEnabled(false);
+    description.setEnabled(false);
+    if (grid != null) {
+      grid.lock();
+      batchScan.setEnabled(false);
+      status.setText(scanStatus.getText());
+    }
   }
 
   // Only a verified, movable gallery original reaches this step. Chat shares
@@ -496,6 +633,14 @@ public final class SaveActivity extends EntryActivity {
     if (!save.isEnabled() || writing || isFinishing() || isDestroyed()) return;
     String words = Tags.join(tags.getText().toString());
     String note = Tags.cleanDescription(description.getText().toString());
+    boolean useScan =
+        grid == null
+            ? singleStarted && !descriptionTouched
+            : batchScan.isChecked() && note.isEmpty();
+    if (useScan && scan.remaining() > 0 && (grid == null || !words.isEmpty())) {
+      waitForScan();
+      return;
+    }
     if (words.isEmpty() && note.isEmpty()) {
       requirement.setTextColor(0xffb13033);
       ui.toast(getString(R.string.enter_details));
@@ -504,7 +649,14 @@ public final class SaveActivity extends EntryActivity {
     askedRead = askedWrite = false;
     disableEditor();
     if (grid != null) {
-      writer = new BatchWriter(pocket, grid.selected(), batchPolicy, words, note);
+      writer =
+          new BatchWriter(
+              pocket,
+              grid.selected(),
+              batchPolicy,
+              words,
+              note,
+              useScan ? scan.results : Collections.emptyMap());
       writer.attach(this);
       writer.start();
     } else write();
@@ -512,7 +664,13 @@ public final class SaveActivity extends EntryActivity {
 
   private void disableEditor() {
     writing = true;
-    if (grid != null) grid.lock();
+    if (grid != null) {
+      grid.lock();
+      progress(0, grid.selected().size());
+    }
+    if (batchScan != null) batchScan.setEnabled(false);
+    scanRow.setVisibility(View.GONE);
+    scan.stop();
     if (delete != null) delete.setEnabled(false);
     save.setEnabled(false);
     save.setText(getString(R.string.saving));
@@ -643,6 +801,9 @@ public final class SaveActivity extends EntryActivity {
 
   @Override
   protected void onSaveInstanceState(Bundle out) {
+    out.putBoolean("descriptionTouched", descriptionTouched);
+    out.putBoolean("waitingForText", waitingForText);
+    if (batchScan != null) out.putBoolean("batchScan", batchScan.isChecked());
     out.putBoolean("loadedEdit", editing != null);
     if (grid != null) out.putIntArray("excluded", grid.excluded());
     out.putString("confirmedPhoto", confirmedPhoto);
@@ -658,11 +819,13 @@ public final class SaveActivity extends EntryActivity {
   @Override
   public Object onRetainNonConfigurationInstance() {
     if (writer != null) writer.attach(null);
-    return writer;
+    return writer != null ? writer : grid == null ? null : scan;
   }
 
   @Override
   protected void onDestroy() {
+    if (scan != null) scan.stop();
+    if (textReview != null) textReview.close();
     if (grid != null) grid.close();
     if (writer != null) writer.detach(this);
     if (preview != null) Pictures.stop(preview);

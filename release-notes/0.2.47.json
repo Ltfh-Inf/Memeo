@@ -1,0 +1,6 @@
+{
+  "zh-CN": "• 新增离线文字识别，添加单张图片时自动填入描述，可手动修改。在「设置」可关闭自动识别。\n• 批量添加时，只填标签会逐张识别，可查看并编辑每张图的结果。填写统一描述时整批共用，已收录的文件照常跳过。\n• 安装包分为 ARM64 和 ARM32。使用 v0.2.46 的用户点「立即更新」即可自动选包。",
+  "zh-TW": "• 新增離線文字辨識。新增單張圖片時會自動填入描述，可手動修改，也可在「設定」關閉自動辨識。\n• 批次新增時，只填標籤會逐張辨識，可檢視與編輯每張圖的結果。手動輸入的描述整批共用，已收錄的檔案會略過。\n• 安裝檔分為 ARM64 和 ARM32。使用 v0.2.46 時，點選「立即更新」即可自動選擇。",
+  "en": "• On-device text recognition fills the description when you add an image. Edit the result or turn recognition off in Settings.\n• For batches, enter tags only to recognize each image and review its text. Enter a shared description to use it for all new images. Saved files are skipped.\n• Separate ARM64 and ARM32 APKs keep downloads smaller. Update now in v0.2.46 selects the right APK.",
+  "ja": "• 画像を追加すると端末上で文字を認識して説明に入力します。結果は編集でき、設定で自動認識をオフにできます。\n• 一括追加ではタグだけを入力すると画像ごとに認識結果を確認、編集できます。手入力した説明はすべての新しい画像に適用されます。登録済みのファイルはスキップされます。\n• ARM64 版と ARM32 版に分かれました。v0.2.46 では「今すぐ更新」で自動選択されます。"
+}

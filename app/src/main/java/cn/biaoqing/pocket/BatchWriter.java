@@ -12,6 +12,7 @@ final class BatchWriter {
   final List<ImportItem> items;
   final Policy policy;
   final String tags, note;
+  private final Map<Uri, TextScan.Result> descriptions;
   private SaveActivity screen;
   private int next, added, skipped, errors;
   private String pendingDigest;
@@ -21,12 +22,19 @@ final class BatchWriter {
   private Runnable pending;
   boolean awaitingRead, awaitingWrite;
 
-  BatchWriter(Pocket app, List<ImportItem> selected, Policy policy, String tags, String note) {
+  BatchWriter(
+      Pocket app,
+      List<ImportItem> selected,
+      Policy policy,
+      String tags,
+      String note,
+      Map<Uri, TextScan.Result> descriptions) {
     this.app = app;
     this.items = new ArrayList<>(selected);
     this.policy = policy;
     this.tags = tags;
     this.note = note;
+    this.descriptions = descriptions;
   }
 
   void attach(SaveActivity host) {
@@ -73,7 +81,11 @@ final class BatchWriter {
               if (pendingDigest != null && !pendingDigest.equals(incoming.digest))
                 throw new PhotoImport.Changed();
               pendingDigest = incoming.digest;
-              if (app.catalog.save(incoming, tags, note, plan)) added++;
+              TextScan.Result result = descriptions.get(selection.uri);
+              if (result != null && result.digest != null && !incoming.digest.equals(result.digest))
+                throw new PhotoImport.Changed();
+              String description = note.isEmpty() && result != null ? result.text : note;
+              if (app.catalog.save(incoming, tags, description, plan)) added++;
               else skipped++;
             }
           }

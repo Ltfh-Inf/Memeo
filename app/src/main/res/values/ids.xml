@@ -65,4 +65,10 @@
     <item type="id" name="multi_before" />
     <item type="id" name="multi_after" />
     <item type="id" name="multi_warning" />
+    <item type="id" name="ocr_setting" />
+    <item type="id" name="ocr_batch" />
+    <item type="id" name="ocr_status" />
+    <item type="id" name="ocr_results" />
+    <item type="id" name="ocr_results_list" />
+    <item type="id" name="ocr_edit" />
 </resources>

@@ -1,0 +1,16 @@
+<resources>
+    <string name="ocr_title">自动识别图片文字</string>
+    <string name="ocr_explain">离线识别并填入描述，不覆盖手写内容。</string>
+    <string name="ocr_batch">本次逐张识别文字</string>
+    <string name="ocr_shared">新图片共用标签，逐张识别文字。跳过已收录的文件。</string>
+    <string name="ocr_move">可移动的原图将移至「memeo」。逐张识别文字，跳过已收录的文件。</string>
+    <string name="ocr_batch_hint">留空逐张识别，填写后整批共用</string>
+    <string name="ocr_reading">正在离线识别文字…</string>
+    <string name="ocr_failed">识别未完成，可手动填写</string>
+    <string name="ocr_empty">未识别到文字</string>
+    <string name="ocr_progress">已处理 %1$d / %2$d 张</string>
+    <string name="ocr_review">查看结果</string>
+    <string name="ocr_results">识别结果</string>
+    <string name="ocr_edit_hint">点任意一张修改描述，仅影响本次添加。</string>
+    <string name="ocr_privacy">Google ML Kit 在设备上识别图片文字，无需联网下载模型。识别时图片和文字留在本机。设备联网后，SDK 可能向 Google 发送使用情况和性能数据。可在设置中关闭自动识别。</string>
+</resources>

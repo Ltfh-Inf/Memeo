@@ -10,6 +10,7 @@ import cn.biaoqing.pocket.PhotoImport.Policy;
 
 public final class SettingsActivity extends Screen {
   private TextView selector, language;
+  private Switch recognize;
   private PopupWindow dropdown;
 
   @Override
@@ -36,6 +37,26 @@ public final class SettingsActivity extends Screen {
     selector = addRow(content, R.string.import_settings, R.id.import_dropdown);
     ui.gap(content, 10);
     language = addRow(content, R.string.language, R.id.language_dropdown);
+    ui.gap(content, 10);
+    LinearLayout row = ui.box(false);
+    row.setBackground(ui.round(WHITE, 20));
+    row.setPadding(ui.dp(18), ui.dp(14), ui.dp(12), ui.dp(14));
+    LinearLayout copy = ui.box(true);
+    TextView title = ui.text(getString(R.string.ocr_title), 16, INK, true);
+    title.setLabelFor(R.id.ocr_setting);
+    copy.addView(title);
+    ui.gap(copy, 6);
+    copy.addView(ui.text(getString(R.string.ocr_explain), 13, MUTED, false));
+    ui.fill(row, copy, WRAP_CONTENT);
+    ui.gap(row, 10);
+    recognize = new Switch(this);
+    recognize.setId(R.id.ocr_setting);
+    recognize.setMinHeight(ui.dp(48));
+    recognize.setOnCheckedChangeListener(
+        (button, checked) -> OfflineText.setEnabled(this, checked));
+    row.addView(recognize, WRAP_CONTENT, WRAP_CONTENT);
+    row.setOnClickListener(v -> recognize.toggle());
+    ui.block(content, row, WRAP_CONTENT);
     showCurrent();
     ui.gap(content, 22);
     LinearLayout links = ui.navGroup();
@@ -105,6 +126,7 @@ public final class SettingsActivity extends Screen {
   }
 
   private void showCurrent() {
+    recognize.setChecked(OfflineText.enabled(this));
     String value = getString(labelFor(PhotoImport.galleryDefault(this)));
     selector.setText(value);
     selector.setContentDescription(getString(R.string.import_current, value));

@@ -1,0 +1,16 @@
+<resources>
+    <string name="ocr_title">画像の文字を自動認識</string>
+    <string name="ocr_explain">オフラインで説明を入力します。手入力した内容は保持されます。</string>
+    <string name="ocr_batch">今回の画像を個別に文字認識</string>
+    <string name="ocr_shared">新しい画像に共通タグを付け、個別に文字を認識します。登録済みの画像はスキップします。</string>
+    <string name="ocr_move">移動可能な元画像は「memeo」に移動します。個別に文字を認識し、登録済みの画像はスキップします。</string>
+    <string name="ocr_batch_hint">空欄なら個別に認識、入力すると全画像に適用</string>
+    <string name="ocr_reading">オフラインで文字を認識中…</string>
+    <string name="ocr_failed">文字を読み取れませんでした。手動で入力できます。</string>
+    <string name="ocr_empty">文字が見つかりません</string>
+    <string name="ocr_progress">%1$d / %2$d 枚を処理済み</string>
+    <string name="ocr_review">結果を見る</string>
+    <string name="ocr_results">認識結果</string>
+    <string name="ocr_edit_hint">画像をタップして今回追加する説明を編集できます。</string>
+    <string name="ocr_privacy">Google ML Kit はモデルをダウンロードせず端末上で文字を認識します。認識時に画像や文字が送信されることはありません。オンライン時には SDK が使用状況や性能に関するデータを Google に送信する場合があります。自動認識は設定でオフにできます。</string>
+</resources>

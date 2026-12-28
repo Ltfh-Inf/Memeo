@@ -42,6 +42,7 @@ public class PocketTest {
   public void setup() throws Exception {
     app = (Pocket) RuntimeEnvironment.getApplication();
     EntryActivity.accept(app);
+    app.newTextReader = () -> file -> "";
     db = app.catalog;
     album = new AlbumDouble();
     album.install(app);
@@ -943,6 +944,228 @@ public class PocketTest {
       if (child instanceof TextView chip) labels.add(chip.getText().toString());
     }
     return labels;
+  }
+
+  @Test
+  public void ocrSettingPersistsAndOffNeverStartsAReader() throws Exception {
+    assertTrue(OfflineText.enabled(app));
+    try (var page = Robolectric.buildActivity(SettingsActivity.class).setup().visible()) {
+      Switch toggle = page.get().findViewById(R.id.ocr_setting);
+      assertTrue(toggle.isChecked());
+      toggle.performClick();
+      page.recreate();
+      assertFalse(((Switch) page.get().findViewById(R.id.ocr_setting)).isChecked());
+    }
+    assertFalse(OfflineText.enabled(app));
+    app.newTextReader =
+        () -> {
+          throw new AssertionError("disabled reader");
+        };
+    Uri first = localPhoto("DCIM/A/"), second = localPhoto("DCIM/B/");
+    try (var c = openPhoto(first, "com.tencent.mobileqq")) {
+      fillPhoto(c.get()).performClick();
+      waitFor(c.get()::isFinishing);
+    }
+    try (var c = openBatch(Arrays.asList(first, second), "com.tencent.mobileqq")) {
+      TextView save = fillPhoto(c.get());
+      assertFalse(((Switch) c.get().findViewById(R.id.ocr_batch)).isChecked());
+      save.performClick();
+      waitFor(c.get()::isFinishing);
+    }
+    assertEquals(3, db.list().size());
+    assertTrue(db.list().stream().allMatch(item -> item.description.isEmpty()));
+  }
+
+  @Test
+  public void ocrPrefillsAnEditableSingleAndLeavesExistingFilesAlone() throws Exception {
+    app.newTextReader =
+        () ->
+            file -> {
+              assertNotSame(Looper.getMainLooper(), Looper.myLooper());
+              assertTrue(file.length() > 0);
+              return "  今天\n也想你  ";
+            };
+    try (var c = openPhoto(localPhoto("DCIM/A/"), "com.tencent.mobileqq")) {
+      SaveActivity a = c.get();
+      EditText description = a.findViewById(R.id.sticker_description);
+      waitFor(() -> description.getText().toString().equals("今天\n也想你"));
+      description.setText("今天也想你");
+      a.findViewById(R.id.import_save).performClick();
+      waitFor(a::isFinishing);
+    }
+    Sticker saved = db.list().get(0);
+    assertEquals("今天也想你", saved.description);
+    assertEquals(1, Tags.filter(db.list(), "想你").size());
+    app.newTextReader =
+        () -> {
+          throw new AssertionError("existing file");
+        };
+    try (var c = openPhoto(saved.uri, app.getPackageName())) {
+      waitFor(() -> c.get().findViewById(R.id.import_save).isEnabled());
+      assertEquals(
+          saved.description,
+          ((EditText) c.get().findViewById(R.id.sticker_description)).getText().toString());
+    }
+  }
+
+  @Test
+  public void ocrSingleDoesNotOverwriteTypingOrAnIntentionalClear() throws Exception {
+    for (String manual : new String[] {"手写", ""}) {
+      java.util.concurrent.CountDownLatch gate = new java.util.concurrent.CountDownLatch(1);
+      app.newTextReader =
+          () ->
+              file -> {
+                gate.await(6, TimeUnit.SECONDS);
+                return "迟到的识别结果";
+              };
+      try (var c = openPhoto(localPhoto("DCIM/A/"), "com.tencent.mobileqq")) {
+        SaveActivity a = c.get();
+        TextView save = fillPhoto(a);
+        EditText desc = a.findViewById(R.id.sticker_description);
+        desc.setText("先输入");
+        desc.setText(manual);
+        gate.countDown();
+        TextScan s = ReflectionHelpers.getField(a, "scan");
+        waitFor(() -> s.remaining() == 0);
+        assertEquals(manual, desc.getText().toString());
+        save.performClick();
+        waitFor(a::isFinishing);
+      } finally {
+        gate.countDown();
+      }
+      assertEquals(manual, db.list().get(0).description);
+    }
+  }
+
+  @Test
+  public void ocrSaveWaitsForSingleAndReaderFailureDoesNotDiscardTags() throws Exception {
+    for (boolean fail : new boolean[] {false, true}) {
+      java.util.concurrent.CountDownLatch gate = new java.util.concurrent.CountDownLatch(1);
+      app.newTextReader =
+          () ->
+              file -> {
+                gate.await(6, TimeUnit.SECONDS);
+                if (fail) throw new UnsatisfiedLinkError();
+                return "猫猫";
+              };
+      try (var c = openPhoto(localPhoto("DCIM/A/"), "com.tencent.mobileqq")) {
+        SaveActivity a = c.get();
+        TextView save = fillPhoto(a);
+        save.performClick();
+        assertFalse(save.isEnabled());
+        assertFalse(a.isFinishing());
+        gate.countDown();
+        waitFor(a::isFinishing);
+      } finally {
+        gate.countDown();
+      }
+      assertEquals(fail ? "" : "猫猫", db.list().get(0).description);
+    }
+  }
+
+  @Test
+  public void ocrBatchPerImageReviewSkipAndRequiredSharedInput() throws Exception {
+    Sticker kept = registerExisting("不变");
+    Uri first = localPhoto("DCIM/A/"),
+        second = localPhoto("DCIM/B/"),
+        third = localPhoto("DCIM/C/");
+    java.util.concurrent.atomic.AtomicInteger reads =
+        new java.util.concurrent.atomic.AtomicInteger();
+    app.newTextReader =
+        () ->
+            file -> {
+              int n = reads.incrementAndGet();
+              if (n == 2) throw new IOException();
+              return n == 1 ? "吃瓜" : "晚安";
+            };
+    try (var c = openBatch(Arrays.asList(first, kept.uri, second, third), "com.tencent.mobileqq")) {
+      SaveActivity a = c.get();
+      TextView save = a.findViewById(R.id.import_save);
+      View review = a.findViewById(R.id.ocr_results);
+      waitFor(() -> review.isShown() && review.getWidth() > 0);
+      assertEquals(3, reads.get());
+      assertEquals("", ((EditText) a.findViewById(R.id.sticker_description)).getText().toString());
+      save.performClick();
+      assertEquals(
+          a.getString(R.string.enter_details),
+          org.robolectric.shadows.ShadowToast.getTextOfLatestToast());
+      assertEquals(1, db.list().size());
+      ((EditText) a.findViewById(R.id.sticker_tags)).setText("测试");
+      screenshot(a.findViewById(android.R.id.content), "ocr-batch");
+      review.performClick();
+      Dialog dialog = ShadowDialog.getLatestDialog();
+      ListView list = dialog.findViewById(R.id.ocr_results_list);
+      waitFor(() -> list.getChildCount() == 3);
+      screenshot(dialog.getWindow().getDecorView(), "ocr-review");
+      list.performItemClick(list.getChildAt(0), 0, 0);
+      AlertDialog edit = ShadowAlertDialog.getLatestAlertDialog();
+      ((EditText) edit.findViewById(R.id.ocr_edit)).setText("小猫吃瓜");
+      edit.getButton(DialogInterface.BUTTON_POSITIVE).performClick();
+      waitFor(() -> !edit.isShowing());
+      dialog.dismiss();
+      c.recreate();
+      SaveActivity restored = c.get();
+      waitFor(() -> restored.findViewById(R.id.ocr_results).isShown());
+      restored.findViewById(R.id.import_save).performClick();
+      waitFor(restored::isFinishing);
+    }
+    assertEquals(3, reads.get());
+    assertEquals(4, db.list().size());
+    assertEquals(1, Tags.filter(db.list(), "测试 小猫吃瓜").size());
+    assertEquals(1, Tags.filter(db.list(), "测试 晚安").size());
+    assertEquals(1, db.list().stream().filter(s -> s.description.isEmpty()).count());
+    assertEquals("保留描述", db.byUsage().get(0).description);
+  }
+
+  @Test
+  public void ocrBatchHandwrittenDescriptionAndLocalSwitchTakePrecedence() throws Exception {
+    List<Uri> images = Arrays.asList(localPhoto("DCIM/A/"), localPhoto("DCIM/B/"));
+    app.newTextReader = () -> file -> "识别出的文字";
+    for (int n = 0; n < 3; n++) {
+      try (var c = openBatch(images, "com.tencent.mobileqq")) {
+        SaveActivity a = c.get();
+        waitFor(() -> a.findViewById(R.id.ocr_results).isShown());
+        Switch toggle = a.findViewById(R.id.ocr_batch);
+        if (n != 0) fillPhoto(a);
+        if (n == 2) toggle.performClick();
+        else ((EditText) a.findViewById(R.id.sticker_description)).setText("共用");
+        assertFalse(a.findViewById(R.id.ocr_results).isShown());
+        a.findViewById(R.id.import_save).performClick();
+        waitFor(a::isFinishing);
+        assertTrue(OfflineText.enabled(app));
+      }
+    }
+    assertEquals(6, db.list().size());
+    assertEquals(4, Tags.filter(db.list(), "共用").size());
+    assertEquals(2, Tags.filter(db.list(), "共用 猫猫").size());
+    assertEquals(0, Tags.filter(db.list(), "识别").size());
+  }
+
+  @Test
+  public void ocrBatchWaitsForOutstandingPhotosAndRetainsEachNote() throws Exception {
+    java.util.concurrent.CountDownLatch gate = new java.util.concurrent.CountDownLatch(1);
+    java.util.concurrent.atomic.AtomicInteger n = new java.util.concurrent.atomic.AtomicInteger();
+    app.newTextReader =
+        () ->
+            file -> {
+              gate.await(6, TimeUnit.SECONDS);
+              return "第" + n.incrementAndGet() + "张";
+            };
+    try (var c =
+        openBatch(
+            Arrays.asList(localPhoto("DCIM/A/"), localPhoto("DCIM/B/")), "com.tencent.mobileqq")) {
+      SaveActivity a = c.get();
+      TextView save = fillPhoto(a);
+      save.performClick();
+      assertFalse(save.isEnabled());
+      assertTrue(db.list().isEmpty());
+      gate.countDown();
+      waitFor(a::isFinishing);
+    } finally {
+      gate.countDown();
+    }
+    assertEquals(1, Tags.filter(db.list(), "第1张 猫猫").size());
+    assertEquals(1, Tags.filter(db.list(), "第2张 猫猫").size());
   }
 
   private Uri localPhoto(String folder) throws IOException {
@@ -3646,7 +3869,7 @@ public class PocketTest {
         View back = content.findViewById(R.id.settings_back);
         waitFor(() -> back.getWidth() > 0);
         assertTrue(find(content, TextView.class, "设置").isShown());
-        assertNull(find(content, Switch.class, null));
+        assertTrue(((Switch) content.findViewById(R.id.ocr_setting)).isChecked());
         assertNull(find(content, CheckBox.class, null));
         assertNotNull(find(content, TextView.class, "相册导入方式"));
         TextView selector = screen.findViewById(R.id.import_dropdown);

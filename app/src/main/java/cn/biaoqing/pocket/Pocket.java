@@ -13,6 +13,7 @@ public final class Pocket extends Application {
   final ExecutorService images = Executors.newFixedThreadPool(3);
   final Handler main = new Handler(Looper.getMainLooper());
   Catalog catalog;
+  java.util.function.Supplier<TextScan.Reader> newTextReader = () -> new OfflineText(this);
   final java.util.Set<Runnable> changes = new java.util.HashSet<>();
 
   void changed() {
@@ -34,10 +35,13 @@ public final class Pocket extends Application {
     writes.execute(
         () -> {
           // Drop this release's cached installer once the upgrade has actually taken effect.
-          java.io.File installed =
-              new java.io.File(
-                  getCacheDir(), "verified-updates/Memeo-" + BuildConfig.VERSION_NAME + ".apk");
-          if (installed.isFile()) installed.delete();
+          for (String suffix : new String[] {"", "-arm64-v8a", "-armeabi-v7a"}) {
+            java.io.File installed =
+                new java.io.File(
+                    getCacheDir(),
+                    "verified-updates/Memeo-" + BuildConfig.VERSION_NAME + suffix + ".apk");
+            if (installed.isFile()) installed.delete();
+          }
           java.io.File[] files =
               getCacheDir()
                   .listFiles(

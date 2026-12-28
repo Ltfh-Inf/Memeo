@@ -1,24 +1,86 @@
 AndroidX
+activity  1.6.0
+annotation  1.8.1
 annotation-experimental  1.4.0
-annotation-jvm  1.6.0
-core-common  2.2.0
-core-runtime  2.2.0
-collection  1.0.0
+annotation-jvm  1.8.1
+appcompat  1.6.1
+appcompat-resources  1.6.1
+collection  1.1.0
 concurrent-futures  1.1.0
 core  1.13.1
+core-common  2.2.0
+core-ktx  1.13.1
+core-runtime  2.2.0
+cursoradapter  1.0.0
+customview  1.0.0
+drawerlayout  1.0.0
+emoji2  1.2.0
+emoji2-views-helper  1.2.0
+exifinterface  1.4.2
+fragment  1.3.6
 interpolator  1.0.0
 lifecycle-common  2.6.2
+lifecycle-livedata  2.6.2
+lifecycle-livedata-core  2.6.2
+lifecycle-process  2.6.2
 lifecycle-runtime  2.6.2
+lifecycle-viewmodel  2.6.2
+lifecycle-viewmodel-savedstate  2.6.2
+loader  1.0.0
 profileinstaller  1.3.0
+resourceinspection-annotation  1.0.1
+savedstate  1.2.1
 startup-runtime  1.1.1
 tracing  1.0.0
+vectordrawable  1.1.0
+vectordrawable-animated  1.1.0
 versionedparcelable  1.1.1
+viewpager  1.0.0
 
 JetBrains
 annotations  13.0
 kotlin-stdlib  2.2.10
+kotlin-stdlib-common  2.2.10
+kotlin-stdlib-jdk7  1.8.0
+kotlin-stdlib-jdk8  1.8.0
 kotlinx-coroutines-android  1.6.4
+kotlinx-coroutines-bom  1.6.4
+kotlinx-coroutines-core  1.6.4
 kotlinx-coroutines-core-jvm  1.6.4
 
 Google Guava
 listenablefuture  1.0
+
+Google ML Kit
+common  18.11.0
+text-recognition-bundled-common  17.0.0
+text-recognition-chinese  16.0.1
+vision-common  17.3.0
+vision-interfaces  16.3.0
+
+Google Play services
+play-services-base  18.5.0
+play-services-basement  18.4.0
+play-services-mlkit-text-recognition-chinese  16.0.1
+play-services-mlkit-text-recognition-common  19.1.0
+play-services-tasks  18.2.0
+
+com.google.android.datatransport
+transport-api  2.2.1
+transport-backend-cct  2.3.3
+transport-runtime  2.2.6
+
+com.google.android.odml
+image  1.0.0-beta1
+
+com.google.firebase
+firebase-annotations  16.0.0
+firebase-components  16.1.0
+firebase-encoders  16.1.0
+firebase-encoders-json  17.1.0
+
+javax.inject
+javax.inject  1
+
+org.jspecify
+jspecify  1.0.0

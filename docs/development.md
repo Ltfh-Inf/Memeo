@@ -22,8 +22,8 @@ Android 版使用 Java 17、Android SDK 35 和 Gradle 9.3.0，最低支持 API 2
 
 1. 在 `app/build.gradle` 同时递增 `versionCode` 和三段数字的 `versionName`。在 `release-notes/X.Y.Z.json` 填写本版的四语纯文本更新说明，格式见 [0.2.41](../release-notes/0.2.41.json)。每种语言最多 5000 个字符。
 2. 用原有发布密钥运行 `./gradlew :app:assembleRelease`。默认使用项目根目录下的 `.signing/`，也可通过 `-PmemeoSigningDir=/path/to/keys` 指向包含 `pocket.p12` 和 `password` 的本地目录。只有配置发布签名时才会自动执行 `:app:githubReleaseAssets`。
-3. 从 `app/build/outputs/github/vX.Y.Z/` 取出 `Memeo-X.Y.Z.apk` 和 `version.json`。版本名、版本号来自本次构建，文件大小和 SHA-256 从最终签名包计算。若重新签名或打包，请重新生成两份附件。
-4. 创建标签 `vX.Y.Z` 和正式 Release，先上传同一目录中的两份附件，再发布为 Latest。预发布版本不要设为 Latest。发布后从[固定地址](https://github.com/Ltfh-Inf/Memeo/releases/latest/download/version.json)下载版本文件，核对版本号、APK 大小和 SHA-256。
+3. 从 `app/build/outputs/github/vX.Y.Z/` 取出两个 ARM 架构 APK 和 `version.json`。检查每个签名包的版本、架构、字节数和 SHA-256。重新签名或打包后请重新生成附件。
+4. 创建标签 `vX.Y.Z` 和正式 Release，先上传同一目录中的三份附件，再发布为 Latest。预发布版本不要设为 Latest。发布后从[固定地址](https://github.com/Ltfh-Inf/Memeo/releases/latest/download/version.json)下载版本文件，核对版本号、APK 大小和 SHA-256。
 
 0.2.41 起，手动检查更新只下载上述版本文件（最大 128 KiB），无需查询 GitHub REST API。版本名和版本号需同时递增。应用根据版本名构造本仓库的发布页和 APK 链接，忽略文件中的外部地址。没有有效的文件大小或 SHA-256 时只能打开发布页。版本文件无法读取时可以重试或前往最新发布页。
 
@@ -31,7 +31,7 @@ Android 版使用 Java 17、Android SDK 35 和 Gradle 9.3.0，最低支持 API 2
 
 ### 按架构选择更新包
 
-0.2.46 沿用上面的单包发布流程，供旧版直接升级。从这一版开始，更新器也能识别按架构分包的版本。分包时保留 `version`、`versionCode` 和四语 `changelog`，用 `apks` 对象替代顶层的 `size` 和 `sha256`。每个条目分别填写对应签名 APK 的字节数和 64 位十六进制 SHA-256 摘要。
+0.2.46 是单包过渡版，更新器从此版起支持自动选包。0.2.47 开始构建时生成 ARM64 和 ARM32 两份独立 APK。分包时保留 `version`、`versionCode` 和四语 `changelog`，用 `apks` 对象替代顶层的 `size` 和 `sha256`。每个条目分别填写对应签名 APK 的字节数和 64 位十六进制 SHA-256 摘要。
 
 | `apks` 内的键 | 发布文件名 |
 | --- | --- |
@@ -50,8 +50,9 @@ Android 版使用 Java 17、Android SDK 35 和 Gradle 9.3.0，最低支持 API 2
 - PhotoPicker 优先在可处理图片选择的相册应用里打开选图界面。无法启动时尝试 Android 照片选择器、通用选图和文档选择器。主动取消不触发回退。所有返回结果沿用 Incoming 与 ImportItem 的图片校验，无法核实的文件仅可复制。
 - MainActivity 保留跨搜索的多选状态。「全选」仅操作当前结果。BatchEditor 展示标签分布与逐张预览，BatchEdit 为预览和保存生成同一份变更。Catalog.editBatch 在事务内比对图片身份及原标签、描述，任何一条不匹配都回滚整批。多选期间可撤销最近一次批量编辑，不涉及删除和文件移动。
 - PhotoImport 根据选图入口、来源应用和系统媒体库记录判断是否允许移动。ImportChoice 在导入弹窗中提供复制和移动两项。SettingsActivity 用下拉菜单更改默认方式，也可恢复为每次询问。移动前再次核对原图的编号、目录、名称和内容，获得系统授权后重新核对。
+- OfflineText 按需初始化内置的 ML Kit 中文模型。TextScan 串行识别新图片，最长边限制为 2048 像素，动图使用首帧。批量结果仅在当前草稿中保留，保存前比对文件摘要。测试用可控识别结果验证界面和入库逻辑，模型实际识别需在 ARM 设备上断网验证。
 - Catalog 维护 SQLite 与系统相册中已登记的图片标识，过滤已删除或移入回收站的图片。保存和编辑时标签与描述至少一项有效。按相册文件标识判断是否已经收录。摘要仅用于移动和删除时校验同一文件等操作，不用于合并不同文件。
-- 从系统选图或分享接收多张图片时，ImportItem 解析文件身份，ImportGrid 显示缩略图和完整选择列表。BatchWriter 只处理选中的新文件，逐个读写，共用标签和描述。授权后从暂停处继续，已收录的文件不参与移动和写入。单选已收录的文件直接编辑。
+- 从系统选图或分享接收多张图片时，ImportItem 解析文件身份，ImportGrid 显示缩略图和完整选择列表。BatchWriter 只处理选中的新文件，逐个读写，共享标签，使用公共描述或每张图单独的识别结果。授权后从暂停处继续，已收录的文件不参与移动和写入。单选已收录的文件直接编辑。
 - SearchPanel 为主页和悬浮面板提供标签和描述搜索。多个关键词可以分布在两个字段中，所有关键词均需匹配，同一张图片仅返回一次。主页保留滚动浏览和点图编辑。悬浮面板初始居中，空搜索时按使用频率分页展示全部表情，首页显示最常用的 9 张。次数相同按最近使用时间排序，未使用的按保存时间倒序排列。StickerGrid 复用已排序的列表，每页最多 3 行 3 列。单页按实际行数收拢，隐藏并移除翻页栏占位。多页固定翻页按钮的位置。
 - 悬浮窗使用 SOFT_INPUT_ADJUST_NOTHING。在系统仍压缩悬浮窗时，按输入前的位置保留搜索框和标签，让键盘覆盖下方结果。键盘收起后按实际内容高度居中。图片尺寸由屏幕大小决定。
 - BubbleService 在面板外按下、系统请求关闭临时界面、锁屏、窗口被隐藏或持续失去焦点时收起面板。仅接收系统广播，使用非导出接收器。短暂失焦和拖放中的焦点转移不会触发收起。无需查询前台应用或启用无障碍服务。

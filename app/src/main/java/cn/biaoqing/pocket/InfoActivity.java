@@ -169,6 +169,7 @@ public final class InfoActivity extends Screen {
     section(body, R.string.notice_use, R.string.notice_use_body);
     section(body, R.string.notice_storage, R.string.notice_storage_body);
     section(body, R.string.notice_data, R.string.notice_data_body);
+    section(body, R.string.ocr_title, R.string.ocr_privacy);
     section(body, R.string.update_check, R.string.update_privacy);
     section(body, R.string.notice_send, R.string.notice_send_body);
     section(body, R.string.notice_warranty, R.string.notice_warranty_body);

@@ -1,0 +1,16 @@
+<resources>
+    <string name="ocr_title">Recognize image text</string>
+    <string name="ocr_explain">Fill descriptions offline without replacing text you enter.</string>
+    <string name="ocr_batch">Recognize text in this batch</string>
+    <string name="ocr_shared">New images share tags and get individual descriptions. Saved files are skipped.</string>
+    <string name="ocr_move">Eligible originals move to memeo. Text is recognized per image. Saved files are skipped.</string>
+    <string name="ocr_batch_hint">Leave blank for individual recognition or enter a shared description</string>
+    <string name="ocr_reading">Recognizing text offline…</string>
+    <string name="ocr_failed">Couldn’t read text. Enter it manually.</string>
+    <string name="ocr_empty">No text found</string>
+    <string name="ocr_progress">Processed %1$d of %2$d</string>
+    <string name="ocr_review">Review</string>
+    <string name="ocr_results">Recognized text</string>
+    <string name="ocr_edit_hint">Tap an image to edit its description for this import.</string>
+    <string name="ocr_privacy">Google ML Kit recognizes text on your device without downloading a model. Images and recognized text stay on your device during recognition. When online, the SDK may send usage and performance metrics to Google. You can turn off automatic recognition in Settings.</string>
+</resources>
