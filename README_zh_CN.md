@@ -10,7 +10,8 @@
 
 <p align="center">
   <strong>表情包攒了成千上万张，明明脑海里有画面，想用时却怎么也翻不到？</strong><br>
-  告别在相册里反复翻找，把表情包存进 Memeo，<strong>想用的表情，立刻就能找到！</strong>
+  告别在相册里反复翻找，把表情包存进 Memeo，<strong>想用的表情，立刻就能找到！</strong><br>
+  照片、截图、壁纸……各类图片都能像表情包一样存进 Memeo，按标签或描述查找。
 </p>
 
 <p align="center">

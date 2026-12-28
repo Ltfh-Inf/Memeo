@@ -10,7 +10,8 @@
 
 <p align="center">
   <strong>You can picture the perfect meme. But can you find it among the thousands you’ve saved?</strong><br>
-  Skip the endless scroll through your gallery. Save your memes in Memeo and <strong>find the one you want in no time!</strong>
+  Skip the endless scroll through your gallery. Save your memes in Memeo and <strong>find the one you want in no time!</strong><br>
+  You can also save photos, screenshots, wallpapers and other images in Memeo and find them by tag or description.
 </p>
 
 <p align="center">
