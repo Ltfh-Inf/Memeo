@@ -198,7 +198,12 @@ public final class InfoActivity extends Screen {
     ui.gap(document, 12);
     TextView text =
         ui.text(
-            licenseText(thirdParty ? R.raw.apache_license : R.raw.memeo_license), 14, INK, false);
+            thirdParty
+                ? readText(R.raw.onnx_license) + "\n\n" + licenseText(R.raw.apache_license)
+                : licenseText(R.raw.memeo_license),
+            14,
+            INK,
+            false);
     text.setLineSpacing(ui.dp(3), 1);
     text.setId(R.id.info_text);
     text.setTextIsSelectable(true);

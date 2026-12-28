@@ -143,7 +143,7 @@
     <string name="third_party">第三方聲明</string>
     <string name="license_note">Memeo 的原創程式碼及自有資源採用 MIT + NO CLAUDE 1.0，授權條款排除 Anthropic 等特定對象。第三方元件另有各自的授權。</string>
     <string name="license_text">授權原文</string>
-    <string name="third_party_note">下列元件依各自條款提供。Google ML Kit 條款見 https://developers.google.com/ml-kit/terms，Google Play 服務條款見 https://developers.google.com/android/guides/terms。下附 Apache License 2.0 原文。</string>
+    <string name="third_party_note">PaddleOCR 模型和 RapidOCR 轉換的辨識模型採用 Apache License 2.0，ONNX Runtime 採用 MIT 授權。其他元件適用各自的授權條款。</string>
     <string name="notice_summary">Memeo 不提供貼圖素材。請合法使用圖片，並依法為自己的分享行為負責。</string>
     <string name="notice_details">查看完整聲明</string>
     <string name="notice_exit">離開</string>

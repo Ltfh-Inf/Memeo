@@ -143,7 +143,7 @@
     <string name="third_party">第三者の著作権表示</string>
     <string name="license_note">Memeo 独自のコードと素材には MIT + NO CLAUDE 1.0 が適用されます。Anthropic など規定の対象は許諾から除外されます。第三者のコンポーネントには個別のライセンスが適用されます。</string>
     <string name="license_text">ライセンス原文</string>
-    <string name="third_party_note">各コンポーネントにはそれぞれの規約が適用されます。Google ML Kit は https://developers.google.com/ml-kit/terms、Google Play 開発者サービスは https://developers.google.com/android/guides/terms をご覧ください。以下に Apache License 2.0 の原文を掲載します。</string>
+    <string name="third_party_note">PaddleOCR モデルと RapidOCR で変換された認識モデルには Apache License 2.0、ONNX Runtime には MIT ライセンスが適用されます。その他のコンポーネントには各ライセンスが適用されます。</string>
     <string name="notice_summary">Memeo はスタンプ素材を提供していません。法令を守り、ご自身の責任で画像を利用・共有してください。</string>
     <string name="notice_details">免責事項の全文を読む</string>
     <string name="notice_exit">終了</string>

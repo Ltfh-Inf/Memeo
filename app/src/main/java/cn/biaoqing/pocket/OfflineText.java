@@ -1,24 +1,20 @@
 package cn.biaoqing.pocket;
 
+import ai.onnxruntime.OrtException;
 import android.content.Context;
 import android.graphics.Bitmap;
+import android.graphics.Matrix;
 import android.os.Build;
+import android.os.SystemClock;
 import androidx.exifinterface.media.ExifInterface;
-import com.google.android.gms.tasks.Tasks;
-import com.google.mlkit.common.MlKit;
-import com.google.mlkit.vision.common.InputImage;
-import com.google.mlkit.vision.text.TextRecognition;
-import com.google.mlkit.vision.text.TextRecognizer;
-import com.google.mlkit.vision.text.chinese.ChineseTextRecognizerOptions;
 import java.io.File;
 import java.io.IOException;
-import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
-/** One bundled recognizer per queue. Initialization and decoding run on an image worker. */
+/** The model files stay in the APK and are opened only when a new image needs OCR. */
 final class OfflineText implements TextScan.Reader {
-  private static boolean initialized;
   private final Pocket app;
-  private TextRecognizer recognizer;
+  private PaddleOcr engine;
 
   OfflineText(Pocket app) {
     this.app = app;
@@ -38,45 +34,63 @@ final class OfflineText implements TextScan.Reader {
         .apply();
   }
 
-  private static synchronized void initialize(Context app) {
-    if (!initialized) {
-      MlKit.initialize(app);
-      initialized = true;
-    }
-  }
-
   @Override
   public String read(File file) throws Exception {
-    if (recognizer == null) {
-      initialize(app);
-      recognizer = TextRecognition.getClient(new ChineseTextRecognizerOptions.Builder().build());
-    }
-    // ImageDecoder applies EXIF orientation on API 28+. The older BitmapFactory does not.
-    int rotation = Build.VERSION.SDK_INT >= 28 ? 0 : rotation(file);
     Bitmap frame = Pictures.still(app, file, 2048);
-    if (frame.getWidth() < 32 || frame.getHeight() < 32) {
-      frame.recycle();
-      return "";
-    }
-    var task = recognizer.process(InputImage.fromBitmap(frame, rotation));
     try {
-      return Tasks.await(task, 12, TimeUnit.SECONDS).getText();
+      if (frame.getWidth() < 32 || frame.getHeight() < 32) return "";
+      if (Build.VERSION.SDK_INT < 28) frame = orient(frame, file);
+      if (engine == null) {
+        try {
+          engine = new PaddleOcr(app.getAssets());
+        } catch (OrtException | IOException init) {
+          throw new IllegalStateException("Could not initialize offline text recognition", init);
+        }
+      }
+      OutlinedText.Reading first = engine.recognize(frame, SystemClock.elapsedRealtime() + 12000);
+      if (!first.retry()) return first.text;
+      try {
+        Bitmap mask = OutlinedText.mask(frame);
+        if (mask != null) {
+          try {
+            OutlinedText.Reading second =
+                engine.recognize(mask, SystemClock.elapsedRealtime() + 2000);
+            if (first.prefer(second)) return second.text;
+          } finally {
+            mask.recycle();
+          }
+        }
+      } catch (TimeoutException | OrtException | RuntimeException | OutOfMemoryError ignored) {
+        // A failed optional retry must not discard the original text.
+      }
+      return first.text;
     } finally {
-      // A timed-out task may still be reading the bitmap.
-      if (task.isComplete()) frame.recycle();
+      frame.recycle();
     }
   }
 
-  private static int rotation(File file) {
+  // ImageDecoder already honors EXIF. BitmapFactory on Android 8 needs a rotation.
+  private static Bitmap orient(Bitmap src, File file) {
     try {
-      return new ExifInterface(file).getRotationDegrees();
+      int rotation = new ExifInterface(file).getRotationDegrees();
+      if (rotation == 0) return src;
+      Matrix m = new Matrix();
+      m.setRotate(rotation);
+      Bitmap oriented = Bitmap.createBitmap(src, 0, 0, src.getWidth(), src.getHeight(), m, true);
+      if (oriented != src) src.recycle();
+      return oriented;
     } catch (IOException ignored) {
-      return 0;
+      return src;
     }
   }
 
   @Override
   public void close() {
-    if (recognizer != null) recognizer.close();
+    if (engine != null) {
+      PaddleOcr done = engine;
+      engine = null;
+      // TextScan finishes on the UI thread. Release native sessions on an image worker.
+      app.images.execute(done::close);
+    }
   }
 }

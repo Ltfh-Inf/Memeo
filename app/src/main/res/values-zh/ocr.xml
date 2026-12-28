@@ -12,5 +12,5 @@
     <string name="ocr_review">查看结果</string>
     <string name="ocr_results">识别结果</string>
     <string name="ocr_edit_hint">点任意一张修改描述，仅影响本次添加。</string>
-    <string name="ocr_privacy">Google ML Kit 在设备上识别图片文字，无需联网下载模型。识别时图片和文字留在本机。设备联网后，SDK 可能向 Google 发送使用情况和性能数据。可在设置中关闭自动识别。</string>
+    <string name="ocr_privacy">Memeo 使用内置的 PaddleOCR 模型在手机上识别文字，无需联网下载。图片和识别结果不会上传。可在设置中关闭自动识别。</string>
 </resources>

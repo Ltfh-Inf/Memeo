@@ -148,7 +148,7 @@
     <string name="third_party">Third-party notices</string>
     <string name="license_note">Memeo’s original code and assets use MIT + NO CLAUDE 1.0, which excludes Anthropic and other parties defined in the license. Third-party components have their own licenses.</string>
     <string name="license_text">License text</string>
-    <string name="third_party_note">Each component has its own terms. See https://developers.google.com/ml-kit/terms for Google ML Kit and https://developers.google.com/android/guides/terms for Google Play services. The Apache License 2.0 is included below.</string>
+    <string name="third_party_note">The PaddleOCR models, including the recognition model converted by RapidOCR, use Apache License 2.0. ONNX Runtime uses the MIT License. Other components retain their respective licenses.</string>
     <string name="notice_summary">Memeo does not supply memes. Use images lawfully. You are responsible for what you share.</string>
     <string name="notice_details">Read the full disclaimer</string>
     <string name="notice_exit">Exit</string>

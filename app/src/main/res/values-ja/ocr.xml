@@ -12,5 +12,5 @@
     <string name="ocr_review">結果を見る</string>
     <string name="ocr_results">認識結果</string>
     <string name="ocr_edit_hint">画像をタップして今回追加する説明を編集できます。</string>
-    <string name="ocr_privacy">Google ML Kit はモデルをダウンロードせず端末上で文字を認識します。認識時に画像や文字が送信されることはありません。オンライン時には SDK が使用状況や性能に関するデータを Google に送信する場合があります。自動認識は設定でオフにできます。</string>
+    <string name="ocr_privacy">内蔵の PaddleOCR モデルで端末上の画像から文字を読み取ります。モデルの追加ダウンロードは不要で、画像や認識結果はアップロードされません。自動認識は設定でオフにできます。</string>
 </resources>

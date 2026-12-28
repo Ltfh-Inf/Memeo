@@ -12,5 +12,5 @@
     <string name="ocr_review">Review</string>
     <string name="ocr_results">Recognized text</string>
     <string name="ocr_edit_hint">Tap an image to edit its description for this import.</string>
-    <string name="ocr_privacy">Google ML Kit recognizes text on your device without downloading a model. Images and recognized text stay on your device during recognition. When online, the SDK may send usage and performance metrics to Google. You can turn off automatic recognition in Settings.</string>
+    <string name="ocr_privacy">Memeo uses bundled PaddleOCR models to read text on your device. No model download is needed. Images and recognized text are not uploaded. Turn off automatic recognition in Settings.</string>
 </resources>

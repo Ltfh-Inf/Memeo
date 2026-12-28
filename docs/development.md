@@ -40,6 +40,18 @@ Android 版使用 Java 17、Android SDK 35 和 Gradle 9.3.0，最低支持 API 2
 
 两个 APK 使用相同的包名、版本名、版本号和签名。更新器按 Android 的 `Build.SUPPORTED_ABIS` 顺序匹配发布的架构，不接受清单指定的文件名或链接。只有在清单没有 `apks` 字段时才读取顶层的单包信息。选中的条目损坏或没有匹配的架构时，保留发布页入口并禁用应用内下载。0.2.41 至 0.2.45 用户若跳过过渡版，在仅提供分包的版本中需要从发布页手动下载安装一次。
 
+### 离线文字识别
+
+模型放在 `app/src/main/assets/ocr/`。应用按需加载 [ONNX Runtime Android 1.23.2](https://github.com/microsoft/onnxruntime/tree/v1.23.2)，仅使用 CPU。安装包内包含 MIT 许可和 `ocr/ThirdPartyNotices.txt`。模型和字表沿用 Apache License 2.0。更新时应保持模型与字表顺序一致。
+
+| 文件 | 上游来源 | SHA-256 |
+| --- | --- | --- |
+| `det-v6-tiny.onnx` | [PaddlePaddle PP-OCRv6 Tiny](https://huggingface.co/PaddlePaddle/PP-OCRv6_tiny_det_onnx/blob/2ba1506c0380b8f0b03dd142459aac66d4421f6c/inference.onnx) | `193bab7a04fca699a6c82e6abb5b81bdb28177f0abd4062552b04908dafb19f8` |
+| `rec-v4.onnx` | [rapidocr-onnxruntime 1.4.4](https://pypi.org/project/rapidocr-onnxruntime/1.4.4/) 中的 `ch_PP-OCRv4_rec_infer.onnx` | `48fc40f24f6d2a207a2b1091d3437eb3cc3eb6b676dc3ef9c37384005483683b` |
+| `keys.txt` | [PaddleOCR 字表](https://github.com/PaddlePaddle/PaddleOCR/blob/main/ppocr/utils/ppocr_keys_v1.txt)，与识别模型内置的 6623 个字符逐一对应 | `a1c84d9bdb9ab29043c58896224d32941783eb821629618416dcb08f12886492` |
+
+`app/proguard-rules.pro` 保留 ONNX Runtime 通过 JNI 调用的 Java 类和方法。`githubReleaseAssets` 检查每个签名 APK 中的模型、字表和对应架构的原生运行库。发布前需在 ARM 真机分别从相册和系统分享导入带文字的图片，确认两种入口都可自动填写描述。
+
 ## 功能入口
 
 - AppLanguage 处理语言选择与迁移。Android 13 起与[系统应用语言设置](https://developer.android.com/guide/topics/resources/app-languages)同步，旧版 Android 在本机保存用户的选择。界面文案在 app/src/main/res 下各语言的 strings.xml 中。
@@ -50,7 +62,9 @@ Android 版使用 Java 17、Android SDK 35 和 Gradle 9.3.0，最低支持 API 2
 - PhotoPicker 优先在可处理图片选择的相册应用里打开选图界面。无法启动时尝试 Android 照片选择器、通用选图和文档选择器。主动取消不触发回退。所有返回结果沿用 Incoming 与 ImportItem 的图片校验，无法核实的文件仅可复制。
 - MainActivity 保留跨搜索的多选状态。「全选」仅操作当前结果。BatchEditor 展示标签分布与逐张预览，BatchEdit 为预览和保存生成同一份变更。Catalog.editBatch 在事务内比对图片身份及原标签、描述，任何一条不匹配都回滚整批。多选期间可撤销最近一次批量编辑，不涉及删除和文件移动。
 - PhotoImport 根据选图入口、来源应用和系统媒体库记录判断是否允许移动。ImportChoice 在导入弹窗中提供复制和移动两项。SettingsActivity 用下拉菜单更改默认方式，也可恢复为每次询问。移动前再次核对原图的编号、目录、名称和内容，获得系统授权后重新核对。
-- OfflineText 按需初始化内置的 ML Kit 中文模型。TextScan 串行识别新图片，最长边限制为 2048 像素，动图使用首帧。批量结果仅在当前草稿中保留，保存前比对文件摘要。测试用可控识别结果验证界面和入库逻辑，模型实际识别需在 ARM 设备上断网验证。
+- PaddleOcr.Caption 结合文字区域检测分数与识别分数过滤孤立单字。多字行的识别门槛仍为 0.50。单字行需同时达到 0.85 的检测分和 0.80 的识别分。若整图没有其他通过的行，且只有一个候选达到 0.75 和 0.60 的放宽门槛，则保留该单字。被过滤的区域不参与最终分数计算。
+- OutlinedText 对低置信度的短文本尝试一次描边白字识别。在临时位图上提取紧凑的亮色连通区域，过滤大背景，再用原识别器读取。只有结果足够可靠且不丢失有效字符数量时才替换原文。普通长文和超过 2,097,152 像素的输入跳过这一步。
+- OfflineText 按需初始化内置的 PaddleOCR 模型。TextRegions 从概率图中提取并排序文字区域，PaddleOcr 对每行做透视校正，使用 CTC 解码并保留换行。TextScan 串行识别新图片，最长边限制为 2048 像素，动图使用首帧。批量结果仅在当前草稿中保留，保存前比对文件摘要。测试用可控识别结果验证界面和入库逻辑，模型实际识别需在 ARM 设备上断网验证。
 - Catalog 维护 SQLite 与系统相册中已登记的图片标识，过滤已删除或移入回收站的图片。保存和编辑时标签与描述至少一项有效。按相册文件标识判断是否已经收录。摘要仅用于移动和删除时校验同一文件等操作，不用于合并不同文件。
 - 从系统选图或分享接收多张图片时，ImportItem 解析文件身份，ImportGrid 显示缩略图和完整选择列表。BatchWriter 只处理选中的新文件，逐个读写，共享标签，使用公共描述或每张图单独的识别结果。授权后从暂停处继续，已收录的文件不参与移动和写入。单选已收录的文件直接编辑。
 - SearchPanel 为主页和悬浮面板提供标签和描述搜索。多个关键词可以分布在两个字段中，所有关键词均需匹配，同一张图片仅返回一次。主页保留滚动浏览和点图编辑。悬浮面板初始居中，空搜索时按使用频率分页展示全部表情，首页显示最常用的 9 张。次数相同按最近使用时间排序，未使用的按保存时间倒序排列。StickerGrid 复用已排序的列表，每页最多 3 行 3 列。单页按实际行数收拢，隐藏并移除翻页栏占位。多页固定翻页按钮的位置。

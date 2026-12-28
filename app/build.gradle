@@ -14,7 +14,7 @@ android {
     buildTypes.release {
         minifyEnabled true
         shrinkResources true
-        proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
+        proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
     }
     namespace 'cn.biaoqing.pocket'
     compileSdk 35
@@ -26,8 +26,8 @@ android {
         applicationId 'cn.biaoqing.pocket'
         minSdk 26
         targetSdk 35
-        versionCode 50
-        versionName '0.2.47'
+        versionCode 51
+        versionName '0.2.48'
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
@@ -35,7 +35,7 @@ android {
     }
 }
 dependencies {
-    implementation 'com.google.mlkit:text-recognition-chinese:16.0.1'
+    implementation 'com.microsoft.onnxruntime:onnxruntime-android:1.23.2'
     implementation 'androidx.exifinterface:exifinterface:1.4.2'
     implementation 'androidx.core:core:1.13.1'
     testImplementation 'junit:junit:4.13.2'
@@ -96,6 +96,17 @@ if (new File(signingDir, 'pocket.p12').exists() && new File(signingDir, 'passwor
                         def libs = zip.entries().findAll { it.name.startsWith('lib/') && it.name.endsWith('.so') }
                         if (libs.isEmpty() || !libs.every { it.name.startsWith("lib/${abi}/") })
                             throw new GradleException("Native libraries do not match ${abi}")
+                        // Verify the actual deliverable. A split missing either model or the
+                        // JNI bridge would install successfully but fail at the first import.
+                        def required = ["lib/${abi}/libonnxruntime.so",
+                                        "lib/${abi}/libonnxruntime4j_jni.so",
+                                        'assets/ocr/det-v6-tiny.onnx', 'assets/ocr/rec-v4.onnx',
+                                        'assets/ocr/keys.txt']
+                        required.each { path ->
+                            def entry = zip.getEntry(path.toString())
+                            if (entry == null || entry.size <= 0)
+                                throw new GradleException("Missing ${path} in ${apk.name}")
+                        }
                     }
                     def sha = java.security.MessageDigest.getInstance('SHA-256')
                     apk.eachByte(65536) { bytes, count -> sha.update(bytes, 0, count) }

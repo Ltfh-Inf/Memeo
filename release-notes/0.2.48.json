@@ -1,0 +1,6 @@
+{
+  "zh-CN": "• 更换离线识别引擎，改善表情包描边字、多行文字和标点的识别。模型随应用安装，首次使用无需联网。\n• 从「＋」和系统分享添加图片都支持自动识别。手写描述优先，可在设置中关闭自动识别。\n• 减少把手指、装饰等图案误读成单个字的情况。只有一个字的表情会单独判断。",
+  "zh-TW": "• 更換離線辨識引擎，改善描邊字、多行文字與標點辨識。模型隨應用程式安裝，首次使用無需連網。\n• 透過「＋」或系統分享新增圖片時可自動辨識。手動輸入的描述優先，可在設定中關閉自動辨識。\n• 減少把手指、裝飾等圖案誤認成單字的情況。只有一個字的表情會另外判斷。",
+  "en": "• A new offline engine improves recognition of outlined captions, multiple lines and punctuation. Both models are built in and work offline from the first use.\n• Recognize text when importing with + or Android sharing. Your own description takes priority. Turn off recognition in Settings.\n• Fewer stray characters from hands and decorations. Memes with just one character get a separate check.",
+  "ja": "• オフライン認識エンジンを変更し、縁取り文字、複数行の文字や句読点の認識を改善しました。モデルは内蔵されており、初回からオフラインで利用できます。\n• 「＋」やシステム共有から画像を追加するときに文字を認識します。手入力の説明が優先されます。自動認識は設定でオフにできます。\n• 指や装飾を文字と誤認するケースを減らしました。1 文字だけの画像は別の基準で判定します。"
+}
