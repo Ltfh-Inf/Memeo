@@ -105,8 +105,11 @@ final class UpdatePrompt {
     if (release != null) {
       ui.gap(labels, 4);
       String subtitle = "v" + release.version;
-      if (release.size > 0 && (state == AVAILABLE || state == DOWNLOADING))
+      if (release.size > 0 && (state == AVAILABLE || state == DOWNLOADING)) {
+        if (release.abi != null)
+          subtitle += "  ·  " + ("arm64-v8a".equals(release.abi) ? "ARM64" : "ARM32");
         subtitle += "  ·  " + size(release.size);
+      }
       labels.addView(ui.text(subtitle, 14, VIOLET, true));
     }
     ui.fill(header, labels, WRAP_CONTENT);
@@ -130,7 +133,8 @@ final class UpdatePrompt {
       Locale locale = host.getResources().getConfiguration().getLocales().get(0);
       String notes = release.notes(locale);
       if (release.sha256 == null) {
-        content.addView(ui.text(host.getString(R.string.update_web_only), 14, VIOLET, true));
+        int reason = release.noCompatibleApk ? R.string.update_no_abi : R.string.update_web_only;
+        content.addView(ui.text(host.getString(reason), 14, VIOLET, true));
         ui.gap(content, 8);
       }
       TextView body =

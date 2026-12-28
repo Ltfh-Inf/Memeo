@@ -1,0 +1,6 @@
+{
+  "zh-CN": "• 今后有 ARM64 和 ARM32 两种安装包时，点「立即更新」即可自动下载适合本机的版本。\n• 更新弹窗会显示匹配的架构和下载大小。没有兼容的安装包时，可前往 GitHub 查看详情。",
+  "zh-TW": "• 日後提供 ARM64 和 ARM32 兩種安裝檔時，點選「立即更新」即可自動下載適合這台裝置的版本。\n• 更新視窗會顯示符合的架構與下載大小。若沒有相容的安裝檔，可前往 GitHub 查看詳情。",
+  "en": "• When a release offers ARM64 and ARM32 APKs, Update now automatically downloads the right one for your device.\n• The update dialog shows the selected architecture and download size. If no compatible APK is available, you can still view the release on GitHub.",
+  "ja": "• 今後 ARM64 版と ARM32 版が提供される場合、「今すぐ更新」をタップすると端末に合う APK が自動でダウンロードされます。\n• 更新画面に選択されたアーキテクチャとダウンロードサイズが表示されます。対応する APK がない場合も GitHub で詳細を確認できます。"
+}

@@ -25,4 +25,5 @@
     <string name="update_no_browser">No app can open this GitHub link</string>
     <string name="update_no_settings">In Android settings, find “Install unknown apps” and select Memeo.</string>
     <string name="update_privacy">Memeo connects to GitHub only when you check for or download an update. It never uploads your memes, tags or chats. In-app updates require permission to request installation. You confirm the installation in Android.</string>
+    <string name="update_no_abi">This release has no APK for your device’s architecture. You can still view the release on GitHub.</string>
 </resources>

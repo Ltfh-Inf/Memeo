@@ -29,6 +29,17 @@ Android 版使用 Java 17、Android SDK 35 和 Gradle 9.3.0，最低支持 API 2
 
 `UpdateClient` 只跟随可信 GitHub 主机的 HTTPS 跳转，核对 APK 字节数（最大 128 MiB）、摘要、包名、版本名、版本号和当前应用的签名，校验失败不会调起安装器。安装仅向系统安装界面临时授予已校验 APK 的读取权限。调试签名与发布签名不同，不能相互覆盖。此更新方式用于 GitHub 分发版。
 
+### 按架构选择更新包
+
+0.2.46 沿用上面的单包发布流程，供旧版直接升级。从这一版开始，更新器也能识别按架构分包的版本。分包时保留 `version`、`versionCode` 和四语 `changelog`，用 `apks` 对象替代顶层的 `size` 和 `sha256`。每个条目分别填写对应签名 APK 的字节数和 64 位十六进制 SHA-256 摘要。
+
+| `apks` 内的键 | 发布文件名 |
+| --- | --- |
+| `arm64-v8a` | `Memeo-X.Y.Z-arm64-v8a.apk` |
+| `armeabi-v7a` | `Memeo-X.Y.Z-armeabi-v7a.apk` |
+
+两个 APK 使用相同的包名、版本名、版本号和签名。更新器按 Android 的 `Build.SUPPORTED_ABIS` 顺序匹配发布的架构，不接受清单指定的文件名或链接。只有在清单没有 `apks` 字段时才读取顶层的单包信息。选中的条目损坏或没有匹配的架构时，保留发布页入口并禁用应用内下载。0.2.41 至 0.2.45 用户若跳过过渡版，在仅提供分包的版本中需要从发布页手动下载安装一次。
+
 ## 功能入口
 
 - AppLanguage 处理语言选择与迁移。Android 13 起与[系统应用语言设置](https://developer.android.com/guide/topics/resources/app-languages)同步，旧版 Android 在本机保存用户的选择。界面文案在 app/src/main/res 下各语言的 strings.xml 中。

@@ -25,4 +25,5 @@
     <string name="update_no_browser">GitHub のリンクを開けるアプリがありません</string>
     <string name="update_no_settings">端末の設定で「不明なアプリのインストール」を開き、Memeo を選んでください。</string>
     <string name="update_privacy">Memeo は手動で更新を確認またはダウンロードしたときだけ GitHub に接続します。画像、タグ、チャットの内容は送信しません。アプリ内更新にはインストールの許可が必要です。最終的に端末の確認画面で更新するかどうかを選べます。</string>
+    <string name="update_no_abi">この端末のアーキテクチャに対応する APK はありません。GitHub でリリースの詳細を確認できます。</string>
 </resources>

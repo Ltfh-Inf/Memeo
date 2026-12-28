@@ -23,6 +23,7 @@ import org.junit.runner.RunWith;
 import org.robolectric.*;
 import org.robolectric.android.controller.ActivityController;
 import org.robolectric.annotation.*;
+import org.robolectric.shadows.ShadowBuild;
 import org.robolectric.shadows.ShadowDialog;
 import org.robolectric.shadows.ShadowToast;
 import org.robolectric.util.ReflectionHelpers;
@@ -128,6 +129,108 @@ public class UpdateTest {
     response.set("<html>not found</html>".getBytes(StandardCharsets.UTF_8));
     assertThrows(JSONException.class, client::latest);
     assertEquals(3, calls.get());
+  }
+
+  @Test
+  public void armDownloadsUseTheSelectedFilenameSizeAndDigest() throws Exception {
+    JSONObject json = armRelease();
+    byte[] manifest = json.toString().getBytes(StandardCharsets.UTF_8);
+    List<String> requests = new ArrayList<>();
+    UpdateClient client =
+        new UpdateClient(app) {
+          @Override
+          InputStream connect(String address) {
+            requests.add(address);
+            if (address.equals(MemeoRelease.MANIFEST)) return new ByteArrayInputStream(manifest);
+            String payload = address.endsWith("-arm64-v8a.apk") ? "abcd" : "abc";
+            return new ByteArrayInputStream(payload.getBytes(StandardCharsets.UTF_8));
+          }
+
+          @Override
+          void verify(File apk, MemeoRelease release) {
+            // The signer check has its own test. Exercise the real download and digest checks here.
+            assertEquals(release.size, apk.length());
+          }
+        };
+    for (String[] abis : new String[][] {{"arm64-v8a", "armeabi-v7a"}, {"armeabi-v7a"}}) {
+      ShadowBuild.setSupportedAbis(abis);
+      MemeoRelease target = client.latest();
+      assertTrue(target.isNewer());
+      assertEquals(PREVIEW, target.notes(Locale.CHINA));
+      assertEquals(abis[0], target.abi);
+      assertEquals("arm64-v8a".equals(abis[0]) ? 4 : 3, target.size);
+      String name = "Memeo-" + NEXT + "-" + abis[0] + ".apk";
+      File file = client.download(target, ignored -> {});
+      assertEquals(name, file.getName());
+      assertEquals(
+          Arrays.asList(
+              MemeoRelease.MANIFEST, MemeoRelease.SITE + "/download/v" + NEXT + "/" + name),
+          requests);
+      requests.clear();
+    }
+  }
+
+  private JSONObject armRelease() throws JSONException {
+    JSONObject json = metadata(NEXT, PREVIEW, 3);
+    json.remove("sha256");
+    json.remove("size");
+    JSONObject apks =
+        new JSONObject()
+            .put("armeabi-v7a", new JSONObject().put("size", 3).put("sha256", HASH))
+            .put(
+                "arm64-v8a",
+                new JSONObject()
+                    .put("size", 4)
+                    .put(
+                        "sha256",
+                        "88d4266fd4e6338d13b845fcf289579d209c897823b9217da3e161936f031589")
+                    .put("url", "https://example.org/bad")
+                    .put("name", "../bad.apk"));
+    return json.put("apks", apks);
+  }
+
+  @Test
+  public void onlyAndroidSupportedAbisAreEligibleAndSingleApksStillWork() throws Exception {
+    JSONObject json = armRelease();
+    json.getJSONObject("apks").remove("arm64-v8a");
+    ShadowBuild.setSupportedAbis(new String[] {"arm64-v8a", "armeabi-v7a"});
+    assertEquals("armeabi-v7a", MemeoRelease.parse(json.toString()).abi);
+    for (String[] abis : new String[][] {{"arm64-v8a"}, {"x86_64", "x86"}, {}}) {
+      ShadowBuild.setSupportedAbis(abis);
+      MemeoRelease mismatch = MemeoRelease.parse(json.toString());
+      assertTrue(mismatch.noCompatibleApk);
+      assertNull(mismatch.sha256);
+      assertNull(mismatch.url);
+      MemeoRelease legacy = release(NEXT, PREVIEW, 3);
+      assertNull(legacy.abi);
+      assertEquals("Memeo-" + NEXT + ".apk", legacy.name);
+      assertEquals(HASH, legacy.sha256);
+    }
+  }
+
+  @Test
+  public void invalidSplitMetadataNeverFallsBackToAnotherHashOrApk() throws Exception {
+    ShadowBuild.setSupportedAbis(new String[] {"arm64-v8a", "armeabi-v7a"});
+    JSONObject json = armRelease().put("size", 3).put("sha256", HASH);
+    JSONObject apks = json.getJSONObject("apks");
+    for (Object invalid :
+        new Object[] {
+          JSONObject.NULL,
+          "bad",
+          new JSONObject(),
+          new JSONObject().put("size", 3).put("sha256", "bad"),
+          new JSONObject().put("size", 129L * 1024 * 1024).put("sha256", HASH)
+        }) {
+      apks.put("arm64-v8a", invalid);
+      MemeoRelease bad = MemeoRelease.parse(json.toString());
+      assertNull(bad.sha256);
+      assertNull(bad.url);
+      assertEquals(0, bad.size);
+      assertEquals(MemeoRelease.SITE + "/tag/v" + NEXT, bad.page);
+    }
+    for (Object invalid : new Object[] {JSONObject.NULL, "bad", new JSONObject()}) {
+      assertNull(MemeoRelease.parse(json.put("apks", invalid).toString()).sha256);
+    }
   }
 
   @Test
@@ -394,6 +497,37 @@ public class UpdateTest {
       assertTrue(d.findViewById(R.id.update_scroll).canScrollVertically(1));
       d.findViewById(R.id.update_cancel).performClick();
       assertFalse(d.isShowing());
+    }
+  }
+
+  @Test
+  public void releaseDialogShowsMatchingPackageOrExplainsWhyItCannotUpdate() throws Exception {
+    JSONObject json = armRelease();
+    json.getJSONObject("apks").getJSONObject("arm64-v8a").put("size", 7L * 1024 * 1024);
+    try (var page = about()) {
+      InfoActivity a = page.get();
+      ShadowBuild.setSupportedAbis(new String[] {"arm64-v8a", "armeabi-v7a"});
+      Dialog d = open(a, new Fixture(MemeoRelease.parse(json.toString())));
+      ArrayList<View> labels = new ArrayList<>();
+      d.getWindow().getDecorView().findViewsWithText(labels, "ARM64", View.FIND_VIEWS_WITH_TEXT);
+      assertEquals(1, labels.size());
+      assertTrue(((TextView) labels.get(0)).getText().toString().contains("7.00 MiB"));
+      assertTrue(d.findViewById(R.id.update_now).isShown());
+      d.findViewById(R.id.update_cancel).performClick();
+
+      ShadowBuild.setSupportedAbis(new String[] {"x86_64"});
+      d = open(a, new Fixture(MemeoRelease.parse(json.toString())));
+      assertNull(d.findViewById(R.id.update_now));
+      labels.clear();
+      d.getWindow()
+          .getDecorView()
+          .findViewsWithText(
+              labels, a.getString(R.string.update_no_abi), View.FIND_VIEWS_WITH_TEXT);
+      assertEquals(1, labels.size());
+      d.findViewById(R.id.update_web).performClick();
+      assertEquals(
+          MemeoRelease.SITE + "/tag/v" + NEXT,
+          Shadows.shadowOf(a).getNextStartedActivity().getDataString());
     }
   }
 

@@ -1,5 +1,6 @@
 package cn.biaoqing.pocket;
 
+import android.os.Build;
 import java.util.Locale;
 import java.util.regex.*;
 import org.json.*;
@@ -11,6 +12,8 @@ final class MemeoRelease {
   private static final Pattern VERSION =
       Pattern.compile("([0-9]{1,9})\\.([0-9]{1,9})\\.([0-9]{1,9})");
   final String version, name, page, url;
+  final String abi;
+  final boolean noCompatibleApk;
   final int versionCode;
   final long size;
   final String sha256;
@@ -25,23 +28,42 @@ final class MemeoRelease {
       throw new JSONException("Invalid release version");
     versionCode = (int) code;
     page = SITE + "/tag/v" + version;
-    name = "Memeo-" + version + ".apk";
-    url = SITE + "/download/v" + version + "/" + name;
     changelog = json.optJSONObject("changelog");
 
+    // Only manifests without "apks" use the original single-APK format.
+    // Never combine metadata from one APK with another APK's filename.
+    JSONObject asset = json;
+    JSONObject apks = json.optJSONObject("apks");
+    abi = preferredAbi(apks);
+    noCompatibleApk = apks != null && apks.length() > 0 && abi == null;
+    if (json.has("apks")) asset = abi == null ? null : apks.optJSONObject(abi);
+
     // Keep the release page accessible if the APK metadata cannot be verified.
-    long length = positiveInteger(json.opt("size"));
-    Object hash = json.opt("sha256");
+    long length = asset == null ? 0 : positiveInteger(asset.opt("size"));
+    Object hash = asset == null ? null : asset.opt("sha256");
     if (length > 0
         && length <= 128L * 1024 * 1024
         && hash instanceof String digest
         && digest.matches("[0-9a-fA-F]{64}")) {
+      name = "Memeo-" + version + (abi == null ? "" : "-" + abi) + ".apk";
+      url = SITE + "/download/v" + version + "/" + name;
       sha256 = digest.toLowerCase(Locale.ROOT);
       size = length;
     } else {
+      name = null;
+      url = null;
       sha256 = null;
       size = 0;
     }
+  }
+
+  // Android lists the ABIs this OS can actually run, in preference order.
+  private static String preferredAbi(JSONObject apks) {
+    if (apks == null) return null;
+    for (String abi : Build.SUPPORTED_ABIS) {
+      if (("arm64-v8a".equals(abi) || "armeabi-v7a".equals(abi)) && apks.has(abi)) return abi;
+    }
+    return null;
   }
 
   private static long positiveInteger(Object value) {
