@@ -158,6 +158,8 @@ Thank you for every star ⭐, every suggestion and every cup of coffee ☕.
 
 Memeo does not supply memes. You decide which images to import and whom to share them with. You are responsible for how you use them. Respect copyright, privacy, image rights and the rules of the receiving platform.
 
+Text recognition runs offline by default. To use a vision model compatible with OpenAI Chat Completions, select **Settings → Image text recognition → Online**, then open **AI service**. Online recognition sends new images to your provider and may incur fees. Memeo asks before sending a batch.
+
 See **Settings → Disclaimer** for the full notice. Starting with 0.2.49, Memeo checks GitHub for updates when you open the home screen, at most once a day. You can turn this off in Settings. Downloads start only when you request them. The illustrations use sample memes and a fictional group chat.
 
 ## License

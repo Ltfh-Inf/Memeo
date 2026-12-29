@@ -10,7 +10,9 @@ import cn.biaoqing.pocket.PhotoImport.Policy;
 
 public final class SettingsActivity extends Screen {
   private TextView selector, language;
-  private Switch recognize, autoCheck;
+  private TextView recognize, model;
+  private LinearLayout service;
+  private Switch autoCheck;
   private AutoUpdates reminders;
   private PopupWindow dropdown;
 
@@ -39,9 +41,28 @@ public final class SettingsActivity extends Screen {
     ui.gap(content, 10);
     language = addRow(content, R.string.language, R.id.language_dropdown);
     ui.gap(content, 10);
-    recognize = addSwitch(content, R.string.ocr_title, R.string.ocr_explain, R.id.ocr_setting);
-    recognize.setOnCheckedChangeListener(
-        (button, checked) -> OfflineText.setEnabled(this, checked));
+    recognize = addRow(content, R.string.ocr_title, R.id.ocr_setting);
+    service = ui.box(true);
+    ui.gap(service, 10);
+    LinearLayout row = ui.box(false);
+    row.setId(R.id.api_settings);
+    row.setBackground(ui.round(WHITE, 20));
+    row.setPadding(ui.dp(18), ui.dp(14), ui.dp(16), ui.dp(14));
+    LinearLayout copy = ui.box(true);
+    copy.addView(ui.text(getString(R.string.api_title), 16, INK, true));
+    ui.gap(copy, 5);
+    model = ui.text("", 14, MUTED, false);
+    model.setId(R.id.api_summary);
+    model.setSingleLine();
+    model.setEllipsize(android.text.TextUtils.TruncateAt.END);
+    ui.block(copy, model, WRAP_CONTENT);
+    ui.fill(row, copy, WRAP_CONTENT);
+    ui.gap(row, 10);
+    row.addView(ui.logo(R.drawable.ic_info_next), ui.dp(22), ui.dp(22));
+    row.setFocusable(true);
+    row.setOnClickListener(v -> startActivity(new android.content.Intent(this, ApiActivity.class)));
+    ui.block(service, row, WRAP_CONTENT);
+    ui.block(content, service, WRAP_CONTENT);
     ui.gap(content, 10);
     reminders = new AutoUpdates(this);
     autoCheck =
@@ -137,7 +158,12 @@ public final class SettingsActivity extends Screen {
   }
 
   private void showCurrent() {
-    recognize.setChecked(OfflineText.enabled(this));
+    OcrSettings.Mode mode = pocket.ocr.mode();
+    recognize.setText(mode.label);
+    recognize.setContentDescription(getString(R.string.ocr_title) + " · " + getString(mode.label));
+    service.setVisibility(mode == OcrSettings.Mode.ONLINE ? View.VISIBLE : View.GONE);
+    model.setText(pocket.ocr.configured() ? pocket.ocr.model() : getString(R.string.api_missing));
+    setArrow(recognize, false);
     autoCheck.setChecked(reminders.enabled());
     String value = getString(labelFor(PhotoImport.galleryDefault(this)));
     selector.setText(value);
@@ -163,6 +189,19 @@ public final class SettingsActivity extends Screen {
       addItem(list, Policy.ASK, selected, R.id.import_ask, R.drawable.ic_import_ask);
       addItem(list, Policy.COPY, selected, R.id.import_copy, R.drawable.ic_import_copy);
       addItem(list, Policy.MOVE, selected, R.id.import_move, R.drawable.ic_import_move);
+    } else if (anchor == recognize) {
+      for (OcrSettings.Mode option : OcrSettings.Mode.values()) {
+        addOption(
+            list,
+            getString(option.label),
+            option == pocket.ocr.mode(),
+            option.id,
+            0,
+            () -> {
+              pocket.ocr.setMode(option);
+              showCurrent();
+            });
+      }
     } else {
       AppLanguage selected = AppLanguage.selected(this);
       for (AppLanguage option : AppLanguage.values()) {

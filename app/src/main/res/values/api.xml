@@ -1,0 +1,27 @@
+<resources>
+    <string name="api_title">AI service</string>
+    <string name="api_missing">Not configured</string>
+    <string name="api_address">API base URL</string>
+    <string name="api_key">API key</string>
+    <string name="api_model">Model name</string>
+    <string name="api_model_hint">Vision model ID</string>
+    <string name="api_saved_key">Blank keeps saved key</string>
+    <string name="api_input_key">Enter your key</string>
+    <string name="api_show">Show</string>
+    <string name="api_hide">Hide</string>
+    <string name="api_test">Test connection</string>
+    <string name="api_testing">Reading the test image…</string>
+    <string name="api_success">Success. The model read the test image.</string>
+    <string name="api_bad_test">Connected, but the model misread the test image. Check its vision support.</string>
+    <string name="api_protocol">Use a vision model compatible with OpenAI Chat Completions. Testing sends one generated image of numbers and may incur a charge.</string>
+    <string name="api_privacy">In online mode, adding an image sends it to this provider and may incur fees. Only the first frame of an animation is sent. You will be asked before sending a batch. Choose a trusted provider. Your key is encrypted on this device.</string>
+    <string name="api_clear">Clear configuration</string>
+    <string name="api_clear_notice">Remove the address, key and model? Recognition will run offline until you configure a provider again.</string>
+    <string name="api_invalid_url">Enter an HTTPS URL without credentials, query parameters or fragments.</string>
+    <string name="api_need_key">Enter a valid API key. Re-enter it when changing the endpoint.</string>
+    <string name="api_invalid_model">Enter a model name.</string>
+    <string name="api_auth_error">Access denied. Check your key and model access.</string>
+    <string name="api_limit">Request limited. Check your quota or try later.</string>
+    <string name="api_error">Test failed. Check the connection, API URL and model name.</string>
+    <string name="api_save_error">Could not save securely. Re-enter your key and try again.</string>
+</resources>

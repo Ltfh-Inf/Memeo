@@ -1,0 +1,11 @@
+<rotate xmlns:android="http://schemas.android.com/apk/res/android"
+    android:fromDegrees="0" android:toDegrees="360"
+    android:pivotX="50%" android:pivotY="50%">
+    <vector android:width="16dp" android:height="16dp"
+        android:viewportWidth="16" android:viewportHeight="16">
+        <path android:pathData="M8,1.5a6.5,6.5 0,1 1,0 13a6.5,6.5 0,1 1,0 -13"
+            android:strokeWidth="2" android:strokeColor="#5745CD" android:strokeAlpha="0.2" />
+        <path android:pathData="M8,1.5a6.5,6.5 0,0 1,4.596 11.096"
+            android:strokeWidth="2" android:strokeColor="#5745CD" android:strokeLineCap="round" />
+    </vector>
+</rotate>

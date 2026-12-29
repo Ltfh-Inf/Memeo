@@ -68,8 +68,23 @@
     <item type="id" name="multi_after" />
     <item type="id" name="multi_warning" />
     <item type="id" name="ocr_setting" />
+    <item type="id" name="ocr_off" />
+    <item type="id" name="ocr_offline" />
+    <item type="id" name="ocr_online" />
+    <item type="id" name="api_settings" />
+    <item type="id" name="api_summary" />
+    <item type="id" name="api_back" />
+    <item type="id" name="api_address" />
+    <item type="id" name="api_key" />
+    <item type="id" name="api_model" />
+    <item type="id" name="api_test" />
+    <item type="id" name="api_save" />
+    <item type="id" name="api_clear" />
+    <item type="id" name="api_status" />
     <item type="id" name="ocr_batch" />
     <item type="id" name="ocr_status" />
+    <item type="id" name="ocr_spinner" />
+    <item type="id" name="ocr_busy" />
     <item type="id" name="ocr_results" />
     <item type="id" name="ocr_results_list" />
     <item type="id" name="ocr_edit" />

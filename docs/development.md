@@ -54,6 +54,12 @@ Android 版使用 Java 17、Android SDK 35 和 Gradle 9.3.0，最低支持 API 2
 
 `app/proguard-rules.pro` 保留 ONNX Runtime 通过 JNI 调用的 Java 类和方法。`githubReleaseAssets` 检查每个签名 APK 中的模型、字表和对应架构的原生运行库。发布前需在 ARM 真机分别从相册和系统分享导入带文字的图片，确认两种入口都可自动填写描述。
 
+### 在线文字识别
+
+0.2.50 起，OcrSettings 沿用原有的 `recognize_text` 偏好，在线模式默认关闭。ApiActivity 只在用户手动打开时显示。用 Android Keystore 中的 AES 密钥加密 API Key，并将接口地址绑定到 GCM 附加认证数据。测试使用生成的数字图，保存配置不联网。不得将密钥和服务响应正文写入日志。
+
+OcrClient 使用 HTTPS POST 调用支持图片的 Chat Completions 接口，不跟随重定向。TextScan 将首帧转成 JPEG 后逐张发送，批量发送前先确认。请求失败不自动重试，当前和剩余图片回退至内置模型。测试通过本地模拟连接和临时密钥运行，不访问真实服务。真机验收时应验证系统密钥库读写、API 配置与测试图识别、离线回退和服务商的兼容性。
+
 ## 功能入口
 
 - AppLanguage 处理语言选择与迁移。Android 13 起与[系统应用语言设置](https://developer.android.com/guide/topics/resources/app-languages)同步，旧版 Android 在本机保存用户的选择。界面文案在 app/src/main/res 下各语言的 strings.xml 中。

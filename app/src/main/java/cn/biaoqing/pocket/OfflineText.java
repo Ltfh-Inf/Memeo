@@ -1,7 +1,6 @@
 package cn.biaoqing.pocket;
 
 import ai.onnxruntime.OrtException;
-import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Matrix;
 import android.os.Build;
@@ -20,26 +19,16 @@ final class OfflineText implements TextScan.Reader {
     this.app = app;
   }
 
-  static boolean enabled(Context context) {
-    return context
-        .getSharedPreferences("photo_import", Context.MODE_PRIVATE)
-        .getBoolean("recognize_text", true);
-  }
-
-  static void setEnabled(Context context, boolean enabled) {
-    context
-        .getSharedPreferences("photo_import", Context.MODE_PRIVATE)
-        .edit()
-        .putBoolean("recognize_text", enabled)
-        .apply();
+  static Bitmap firstFrame(Pocket app, File file, int max) throws IOException {
+    Bitmap frame = Pictures.still(app, file, max);
+    return Build.VERSION.SDK_INT < 28 ? orient(frame, file) : frame;
   }
 
   @Override
   public String read(File file) throws Exception {
-    Bitmap frame = Pictures.still(app, file, 2048);
+    Bitmap frame = firstFrame(app, file, 2048);
     try {
       if (frame.getWidth() < 32 || frame.getHeight() < 32) return "";
-      if (Build.VERSION.SDK_INT < 28) frame = orient(frame, file);
       if (engine == null) {
         try {
           engine = new PaddleOcr(app.getAssets());

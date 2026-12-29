@@ -7,4 +7,9 @@
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:navigationBarColor">#F7F7FC</item>
     </style>
+    <style name="OcrSpinner" parent="android:style/Widget.Material.ProgressBar.Small">
+        <item name="android:indeterminateDrawable">@drawable/ocr_spinner</item>
+        <item name="android:indeterminateDuration">900</item>
+        <item name="android:interpolator">@android:anim/linear_interpolator</item>
+    </style>
 </resources>

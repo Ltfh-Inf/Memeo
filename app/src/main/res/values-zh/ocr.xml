@@ -1,16 +1,23 @@
 <resources>
-    <string name="ocr_title">自动识别图片文字</string>
-    <string name="ocr_explain">离线识别并填入描述，不覆盖手写内容。</string>
+    <string name="ocr_title">图片文字识别</string>
+    <string name="ocr_off">关闭</string>
+    <string name="ocr_offline">离线识别</string>
+    <string name="ocr_online">在线识别</string>
+    <string name="ocr_recognizing">正在识别…</string>
+    <string name="ocr_batch_reading">识别中 %1$d/%2$d</string>
+    <string name="ocr_batch_offline">离线识别中 %1$d/%2$d</string>
+    <string name="ocr_confirm_batch">将向 %2$s 发送 %1$d 张新图片进行文字识别，服务商可能按次收费。已收录的图片不会发送。也可以仅本次使用离线识别。</string>
+    <string name="ocr_fallback">在线识别不可用，已改用离线识别</string>
     <string name="ocr_batch">本次逐张识别文字</string>
     <string name="ocr_shared">新图片共用标签，逐张识别文字。跳过已收录的文件。</string>
     <string name="ocr_move">可移动的原图将移至「memeo」。逐张识别文字，跳过已收录的文件。</string>
     <string name="ocr_batch_hint">留空逐张识别，填写后整批共用</string>
-    <string name="ocr_reading">正在离线识别文字…</string>
+    <string name="ocr_reading">正在离线识别…</string>
     <string name="ocr_failed">识别未完成，可手动填写</string>
     <string name="ocr_empty">未识别到文字</string>
     <string name="ocr_progress">已处理 %1$d / %2$d 张</string>
     <string name="ocr_review">查看结果</string>
     <string name="ocr_results">识别结果</string>
     <string name="ocr_edit_hint">点任意一张修改描述，仅影响本次添加。</string>
-    <string name="ocr_privacy">Memeo 使用内置的 PaddleOCR 模型在手机上识别文字，无需联网下载。图片和识别结果不会上传。可在设置中关闭自动识别。</string>
+    <string name="ocr_privacy">默认使用内置 PaddleOCR 在本机识别，不上传图片。选择在线识别并保存配置后，添加新图时会将图片发送到指定的 AI 服务，动图只发送第一帧。批量发送前会先询问。服务商可能保留图片或收取费用。可在设置中切换为离线识别或关闭。</string>
 </resources>

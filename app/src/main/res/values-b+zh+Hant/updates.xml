@@ -29,6 +29,6 @@
     <string name="update_later">稍後提醒</string>
     <string name="update_skip">略過此版本</string>
     <string name="update_skip_confirm">確認略過</string>
-    <string name="update_privacy">預設在開啟首頁時連線至 GitHub 檢查更新，每天最多一次，可在設定中關閉。手動檢查和下載更新也會連線至 GitHub。Memeo 不會上傳圖片、標籤、描述或聊天內容。點選「立即更新」才會在應用程式內下載安裝檔，安裝時須在系統畫面確認。</string>
+    <string name="update_privacy">預設在開啟首頁時連線至 GitHub 檢查更新，每天最多一次，可在設定中關閉。手動檢查和下載更新也會連線至 GitHub。檢查更新不會上傳圖片、標籤、描述或聊天內容。點選「立即更新」才會在應用程式內下載安裝檔，安裝時須在系統畫面確認。</string>
     <string name="update_no_abi">此版本沒有適用於這台裝置架構的安裝檔，可前往 GitHub 查看版本詳情。</string>
 </resources>

@@ -1,0 +1,27 @@
+<resources>
+    <string name="api_title">AI サービス設定</string>
+    <string name="api_missing">未設定</string>
+    <string name="api_address">API ベース URL</string>
+    <string name="api_key">API キー</string>
+    <string name="api_model">モデル名</string>
+    <string name="api_model_hint">画像対応モデルの ID</string>
+    <string name="api_saved_key">保存済み。空欄で維持</string>
+    <string name="api_input_key">キーを入力</string>
+    <string name="api_show">表示</string>
+    <string name="api_hide">隠す</string>
+    <string name="api_test">接続テスト</string>
+    <string name="api_testing">テスト画像を認識中…</string>
+    <string name="api_success">テスト画像の読み取りに成功しました</string>
+    <string name="api_bad_test">接続できましたがテスト画像の認識に失敗しました。画像対応モデルか確認してください。</string>
+    <string name="api_protocol">OpenAI Chat Completions 互換の画像対応モデルを使用してください。テストでは自動生成した数字の画像を 1 枚送信します。料金が発生する場合があります。</string>
+    <string name="api_privacy">オンラインでは追加時に画像がこのサービスへ送信され、料金が発生する場合があります。アニメーションは最初のフレームのみを送信し、一括送信前には確認します。信頼できるサービスを選んでください。キーは端末内で暗号化して保存します。</string>
+    <string name="api_clear">設定を消去</string>
+    <string name="api_clear_notice">アドレス、キー、モデル名を消去しますか？再設定するまでオフラインで認識します。</string>
+    <string name="api_invalid_url">認証情報、クエリ、フラグメントを含まない HTTPS URL を入力してください。</string>
+    <string name="api_need_key">有効な API キーを入力してください。接続先の変更時は再入力が必要です。</string>
+    <string name="api_invalid_model">モデル名を入力してください</string>
+    <string name="api_auth_error">認証に失敗しました。キーとモデルの利用権限を確認してください</string>
+    <string name="api_limit">リクエストが制限されています。利用枠を確認するか、時間をおいてお試しください</string>
+    <string name="api_error">テストに失敗しました。ネットワーク、API URL、モデル名を確認してください</string>
+    <string name="api_save_error">安全に保存できませんでした。キーを再入力してください</string>
+</resources>

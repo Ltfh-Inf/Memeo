@@ -949,15 +949,14 @@ public class PocketTest {
 
   @Test
   public void ocrSettingPersistsAndOffNeverStartsAReader() throws Exception {
-    assertTrue(OfflineText.enabled(app));
+    assertEquals(OcrSettings.Mode.OFFLINE, app.ocr.mode());
     try (var page = Robolectric.buildActivity(SettingsActivity.class).setup().visible()) {
-      Switch toggle = page.get().findViewById(R.id.ocr_setting);
-      assertTrue(toggle.isChecked());
-      toggle.performClick();
+      selectOcr(page.get(), R.id.ocr_off);
       page.recreate();
-      assertFalse(((Switch) page.get().findViewById(R.id.ocr_setting)).isChecked());
+      assertEquals(
+          "关闭", ((TextView) page.get().findViewById(R.id.ocr_setting)).getText().toString());
     }
-    assertFalse(OfflineText.enabled(app));
+    assertEquals(OcrSettings.Mode.OFF, app.ocr.mode());
     app.newTextReader =
         () -> {
           throw new AssertionError("disabled reader");
@@ -970,6 +969,7 @@ public class PocketTest {
     try (var c = openBatch(Arrays.asList(first, second), "com.tencent.mobileqq")) {
       TextView save = fillPhoto(c.get());
       assertFalse(((Switch) c.get().findViewById(R.id.ocr_batch)).isChecked());
+      assertFalse(c.get().findViewById(R.id.ocr_spinner).isShown());
       save.performClick();
       waitFor(c.get()::isFinishing);
     }
@@ -984,18 +984,18 @@ public class PocketTest {
             file -> {
               assertNotSame(Looper.getMainLooper(), Looper.myLooper());
               assertTrue(file.length() > 0);
-              return "  今天\n也想你  ";
+              return "  今天～\n也想你❤️！  ";
             };
     try (var c = openPhoto(localPhoto("DCIM/A/"), "com.tencent.mobileqq")) {
       SaveActivity a = c.get();
       EditText description = a.findViewById(R.id.sticker_description);
       waitFor(() -> description.getText().toString().equals("今天\n也想你"));
-      description.setText("今天也想你");
+      description.setText("今天也想你❤️！");
       a.findViewById(R.id.import_save).performClick();
       waitFor(a::isFinishing);
     }
     Sticker saved = db.list().get(0);
-    assertEquals("今天也想你", saved.description);
+    assertEquals("今天也想你❤️！", saved.description);
     assertEquals(1, Tags.filter(db.list(), "想你").size());
     app.newTextReader =
         () -> {
@@ -1023,7 +1023,9 @@ public class PocketTest {
         SaveActivity a = c.get();
         TextView save = fillPhoto(a);
         EditText desc = a.findViewById(R.id.sticker_description);
+        assertTrue(a.findViewById(R.id.ocr_spinner).isShown());
         desc.setText("先输入");
+        assertFalse(a.findViewById(R.id.ocr_spinner).isShown());
         desc.setText(manual);
         gate.countDown();
         TextScan s = ReflectionHelpers.getField(a, "scan");
@@ -1035,6 +1037,89 @@ public class PocketTest {
         gate.countDown();
       }
       assertEquals(manual, db.list().get(0).description);
+    }
+  }
+
+  @Test
+  public void ocrSpinnerStaysNextToTheLabelUntilTheResultArrives() throws Exception {
+    var gate = new java.util.concurrent.CountDownLatch(1);
+    app.newTextReader =
+        () ->
+            file -> {
+              gate.await(10, TimeUnit.SECONDS);
+              return "贴贴～";
+            };
+    try (var c = openPhoto(localPhoto("DCIM/A/"), "com.tencent.mobileqq")) {
+      SaveActivity a = c.get();
+      View root = a.findViewById(android.R.id.content);
+      ProgressBar spinner = a.findViewById(R.id.ocr_spinner);
+      TextView message = a.findViewById(R.id.ocr_busy);
+      EditText input = a.findViewById(R.id.sticker_description);
+      waitFor(() -> spinner.isShown() && spinner.getWidth() > 0);
+      assertTrue(spinner.isIndeterminate());
+      assertEquals(a.ui.dp(16), spinner.getWidth());
+      assertEquals(a.ui.dp(16), spinner.getHeight());
+      assertEquals(Ui.VIOLET, spinner.getIndeterminateTintList().getDefaultColor());
+      // The first frame must be visible even before the system advances its animation.
+      var ring = spinner.getIndeterminateDrawable();
+      int size = spinner.getWidth();
+      Bitmap first = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
+      Bitmap next = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
+      ring.setLevel(0);
+      ring.draw(new Canvas(first));
+      assertFalse(first.sameAs(next));
+      ring.setLevel(2500);
+      ring.draw(new Canvas(next));
+      assertFalse(first.sameAs(next));
+      assertEquals("正在识别…", message.getText().toString());
+      View label = find(root, TextView.class, "图片描述");
+      assertTrue(bounds(label).right < bounds(spinner).left);
+      assertTrue(bounds(spinner).right < bounds(message).left);
+      assertEquals(bounds(label).centerY(), bounds(spinner).centerY(), 1);
+      int top = bounds(input).top;
+      screenshot(root, "ocr-reading");
+      gate.countDown();
+      waitFor(() -> input.getText().toString().equals("贴贴"));
+      assertFalse(spinner.isShown());
+      assertFalse(message.isShown());
+      assertEquals(top, bounds(input).top);
+    } finally {
+      gate.countDown();
+    }
+  }
+
+  @Test
+  public void ocrBatchSpinnerAdvancesAndDisappearsWhenDisabled() throws Exception {
+    var first = new java.util.concurrent.CountDownLatch(1);
+    var second = new java.util.concurrent.CountDownLatch(1);
+    var index = new java.util.concurrent.atomic.AtomicInteger();
+    app.newTextReader =
+        () ->
+            file -> {
+              (index.incrementAndGet() == 1 ? first : second).await(10, TimeUnit.SECONDS);
+              return "猫猫";
+            };
+    var selected = Arrays.asList(localPhoto("DCIM/A/"), localPhoto("DCIM/B/"));
+    try (var c = openBatch(selected, "com.tencent.mobileqq")) {
+      SaveActivity a = c.get();
+      View spinner = a.findViewById(R.id.ocr_spinner);
+      TextView message = a.findViewById(R.id.ocr_busy);
+      waitFor(() -> spinner.isShown() && "识别中 1/2".contentEquals(message.getText()));
+      first.countDown();
+      waitFor(() -> "识别中 2/2".contentEquals(message.getText()));
+      assertTrue(spinner.isShown());
+      screenshot(a.findViewById(android.R.id.content), "ocr-reading-batch");
+      Switch toggle = a.findViewById(R.id.ocr_batch);
+      toggle.setChecked(false);
+      assertFalse(spinner.isShown());
+      toggle.setChecked(true);
+      assertTrue(spinner.isShown());
+      second.countDown();
+      waitFor(() -> a.findViewById(R.id.ocr_results).isShown());
+      assertFalse(spinner.isShown());
+    } finally {
+      first.countDown();
+      second.countDown();
     }
   }
 
@@ -1055,6 +1140,7 @@ public class PocketTest {
         save.performClick();
         assertFalse(save.isEnabled());
         assertFalse(a.isFinishing());
+        assertTrue(a.findViewById(R.id.ocr_spinner).isShown());
         gate.countDown();
         waitFor(a::isFinishing);
       } finally {
@@ -1077,7 +1163,7 @@ public class PocketTest {
             file -> {
               int n = reads.incrementAndGet();
               if (n == 2) throw new IOException();
-              return n == 1 ? "吃瓜" : "晚安";
+              return n == 1 ? "吃瓜🍉" : "晚安～！";
             };
     try (var c = openBatch(Arrays.asList(first, kept.uri, second, third), "com.tencent.mobileqq")) {
       SaveActivity a = c.get();
@@ -1100,7 +1186,7 @@ public class PocketTest {
       screenshot(dialog.getWindow().getDecorView(), "ocr-review");
       list.performItemClick(list.getChildAt(0), 0, 0);
       AlertDialog edit = ShadowAlertDialog.getLatestAlertDialog();
-      ((EditText) edit.findViewById(R.id.ocr_edit)).setText("小猫吃瓜");
+      ((EditText) edit.findViewById(R.id.ocr_edit)).setText("小猫吃瓜🍉！");
       edit.getButton(DialogInterface.BUTTON_POSITIVE).performClick();
       waitFor(() -> !edit.isShowing());
       dialog.dismiss();
@@ -1114,6 +1200,8 @@ public class PocketTest {
     assertEquals(4, db.list().size());
     assertEquals(1, Tags.filter(db.list(), "测试 小猫吃瓜").size());
     assertEquals(1, Tags.filter(db.list(), "测试 晚安").size());
+    assertTrue(db.list().stream().anyMatch(s -> s.description.equals("晚安")));
+    assertTrue(db.list().stream().anyMatch(s -> s.description.equals("小猫吃瓜🍉！")));
     assertEquals(1, db.list().stream().filter(s -> s.description.isEmpty()).count());
     assertEquals("保留描述", db.byUsage().get(0).description);
   }
@@ -1133,7 +1221,7 @@ public class PocketTest {
         assertFalse(a.findViewById(R.id.ocr_results).isShown());
         a.findViewById(R.id.import_save).performClick();
         waitFor(a::isFinishing);
-        assertTrue(OfflineText.enabled(app));
+        assertEquals(OcrSettings.Mode.OFFLINE, app.ocr.mode());
       }
     }
     assertEquals(6, db.list().size());
@@ -3870,7 +3958,8 @@ public class PocketTest {
         View back = content.findViewById(R.id.settings_back);
         waitFor(() -> back.getWidth() > 0);
         assertTrue(find(content, TextView.class, "设置").isShown());
-        assertTrue(((Switch) content.findViewById(R.id.ocr_setting)).isChecked());
+        assertEquals(
+            "离线识别", ((TextView) content.findViewById(R.id.ocr_setting)).getText().toString());
         assertNull(find(content, CheckBox.class, null));
         assertNotNull(find(content, TextView.class, "相册导入方式"));
         TextView selector = screen.findViewById(R.id.import_dropdown);
@@ -4711,7 +4800,10 @@ public class PocketTest {
   @Test
   public void sharingAndUsingTheFloatingPanelNeverCheckForUpdates() throws Exception {
     new AutoUpdates(app).setEnabled(true);
-    app.newUpdateClient = () -> { throw new AssertionError("Only the home page may auto-check"); };
+    app.newUpdateClient =
+        () -> {
+          throw new AssertionError("Only the home page may auto-check");
+        };
     try (var share = openPhoto(localPhoto("DCIM/Camera/"), "com.tencent.mm")) {
       waitFor(() -> share.get().findViewById(R.id.import_save) != null);
     }
@@ -4720,6 +4812,319 @@ public class PocketTest {
       assertNotNull(ReflectionHelpers.getField(icon.host, "panel"));
     }
     assertTrue(new AutoUpdates(app).reserve(System.currentTimeMillis()));
+  }
+
+  @Test
+  public void ocrOnlineChoiceNeverNavigatesUntilTappedAndSettingsSurviveSwitching()
+      throws Exception {
+    app.ocr = OnlineOcrTest.testSettings(app);
+    app.newOcrClient =
+        () -> {
+          throw new AssertionError("Saving must never contact the API");
+        };
+    try (var settings = Robolectric.buildActivity(SettingsActivity.class).setup().visible()) {
+      SettingsActivity page = settings.get();
+      View link = page.findViewById(R.id.api_settings);
+      assertFalse(link.isShown());
+      selectOcr(page, R.id.ocr_online);
+      assertNull(Shadows.shadowOf(page).getNextStartedActivity());
+      waitFor(() -> link.isShown() && link.getWidth() > 0);
+      assertEquals("尚未配置", ((TextView) page.findViewById(R.id.api_summary)).getText().toString());
+      screenshot(page.findViewById(android.R.id.content), "ocr-online");
+      link.performClick();
+      Intent editor = Shadows.shadowOf(page).getNextStartedActivity();
+      assertEquals(ApiActivity.class.getName(), editor.getComponent().getClassName());
+      assertFalse(app.getPackageManager().getActivityInfo(editor.getComponent(), 0).exported);
+      settings.pause().stop();
+      try (var api = Robolectric.buildActivity(ApiActivity.class, editor).setup().visible()) {
+        ApiActivity a = api.get();
+        EditText url = a.findViewById(R.id.api_address),
+            key = a.findViewById(R.id.api_key),
+            model = a.findViewById(R.id.api_model);
+        waitFor(() -> url.getWidth() > 0);
+        screenshot(a.findViewById(android.R.id.content), "ocr-api");
+        assertFalse(key.isSaveEnabled());
+        assertNotNull(key.getTransformationMethod());
+        url.setText(OnlineOcrTest.SERVICE);
+        key.setText(OnlineOcrTest.KEY);
+        model.setText("vision-mini");
+        a.findViewById(R.id.api_save).performClick();
+        waitFor(a::isFinishing);
+      }
+      settings.restart().resume();
+      assertEquals(
+          "vision-mini", ((TextView) page.findViewById(R.id.api_summary)).getText().toString());
+      selectOcr(page, R.id.ocr_offline);
+      assertFalse(link.isShown());
+      selectOcr(page, R.id.ocr_off);
+      assertFalse(link.isShown());
+      selectOcr(page, R.id.ocr_online);
+      assertTrue(link.isShown());
+      assertEquals(OnlineOcrTest.KEY, app.ocr.keyFor(OnlineOcrTest.END));
+      try (var api = Robolectric.buildActivity(ApiActivity.class).setup().visible()) {
+        assertEquals(0, ((EditText) api.get().findViewById(R.id.api_key)).length());
+        assertEquals(
+            "vision-mini",
+            ((EditText) api.get().findViewById(R.id.api_model)).getText().toString());
+      }
+    }
+  }
+
+  private void configureOnline() throws Exception {
+    app.ocr = OnlineOcrTest.testSettings(app);
+    app.ocr.save(OnlineOcrTest.SERVICE, "vision", OnlineOcrTest.KEY);
+    app.ocr.setMode(OcrSettings.Mode.ONLINE);
+  }
+
+  @Test
+  public void ocrOnlineSingleUsesTheConfiguredProviderAndRetainsTextAcrossRotation()
+      throws Exception {
+    configureOnline();
+    var calls = new java.util.concurrent.atomic.AtomicInteger();
+    app.newOcrClient =
+        () ->
+            new OcrClient(app) {
+              @Override
+              String recognize(String url, String model, String key, String mime, byte[] data) {
+                assertEquals(OnlineOcrTest.SERVICE, url);
+                assertEquals("vision", model);
+                assertEquals("image/jpeg", mime);
+                assertEquals(0xff, data[0] & 255);
+                assertEquals(0xd8, data[1] & 255);
+                calls.incrementAndGet();
+                return "「线上文字」～❤️";
+              }
+            };
+    app.newTextReader =
+        () -> {
+          throw new AssertionError("Unexpected offline read");
+        };
+    try (var c = openPhoto(localPhoto("DCIM/A/"), "com.tencent.mobileqq")) {
+      EditText desc = c.get().findViewById(R.id.sticker_description);
+      waitFor(() -> "线上文字".equals(desc.getText().toString()));
+      c.recreate();
+      waitFor(() -> c.get().findViewById(R.id.import_save).isEnabled());
+      EditText restored = c.get().findViewById(R.id.sticker_description);
+      assertEquals("线上文字", restored.getText().toString());
+      restored.setText("我写的");
+      c.get().findViewById(R.id.import_save).performClick();
+      waitFor(c.get()::isFinishing);
+    }
+    assertEquals("我写的", db.list().get(0).description);
+    assertEquals(1, calls.get());
+  }
+
+  @Test
+  public void ocrOnlineMissingConfigUsesOfflineWithoutOpeningSettings() throws Exception {
+    app.ocr.setMode(OcrSettings.Mode.ONLINE);
+    app.newTextReader = () -> file -> "离线文字～！";
+    app.newOcrClient =
+        () -> {
+          throw new AssertionError("No provider configured");
+        };
+    try (var c = openPhoto(localPhoto("DCIM/A/"), "com.tencent.mobileqq")) {
+      EditText desc = c.get().findViewById(R.id.sticker_description);
+      waitFor(() -> "离线文字".equals(desc.getText().toString()));
+      assertNull(Shadows.shadowOf(c.get()).getNextStartedActivity());
+      assertTrue(c.get().findViewById(R.id.ocr_status).isShown());
+    }
+  }
+
+  @Test
+  public void ocrOnlineBatchAsksOnceAndDoesNotRetryAfterFailure() throws Exception {
+    configureOnline();
+    var calls = new java.util.concurrent.atomic.AtomicInteger();
+    app.newOcrClient =
+        () ->
+            new OcrClient(app) {
+              @Override
+              String recognize(String url, String model, String key, String mime, byte[] data)
+                  throws IOException {
+                calls.incrementAndGet();
+                throw new java.net.SocketTimeoutException();
+              }
+            };
+    var offline = new java.util.concurrent.atomic.AtomicInteger();
+    app.newTextReader =
+        () ->
+            file -> {
+              offline.incrementAndGet();
+              return "本地识别";
+            };
+    Sticker known = registerExisting("不变");
+    var images = Arrays.asList(localPhoto("DCIM/A/"), known.uri, localPhoto("DCIM/B/"));
+    for (boolean approve : new boolean[] {false, true}) {
+      try (var c = openBatch(images, "com.tencent.mobileqq")) {
+        waitFor(
+            () ->
+                ShadowAlertDialog.getLatestAlertDialog() != null
+                    && ShadowAlertDialog.getLatestAlertDialog().isShowing());
+        AlertDialog dialog = ShadowAlertDialog.getLatestAlertDialog();
+        String prompt = ((TextView) dialog.findViewById(android.R.id.message)).getText().toString();
+        assertTrue(prompt.contains("2 张"));
+        assertTrue(prompt.contains("vision.example"));
+        assertEquals(0, calls.get());
+        dialog
+            .getButton(approve ? AlertDialog.BUTTON_POSITIVE : AlertDialog.BUTTON_NEGATIVE)
+            .performClick();
+        waitFor(() -> c.get().findViewById(R.id.ocr_results).isShown());
+        assertEquals(approve ? 1 : 0, calls.get());
+        assertEquals(2, offline.getAndSet(0));
+        assertEquals(OcrSettings.Mode.ONLINE, app.ocr.mode());
+      }
+    }
+  }
+
+  @Test
+  public void ocrConnectionTestUsesOnlyGeneratedPixelsAndDoesNotSave() throws Exception {
+    var calls = new java.util.concurrent.atomic.AtomicInteger();
+    app.newOcrClient =
+        () ->
+            new OcrClient(app) {
+              @Override
+              String recognize(String url, String model, String key, String mime, byte[] data) {
+                assertEquals("image/png", mime);
+                assertEquals(480, BitmapFactory.decodeByteArray(data, 0, data.length).getWidth());
+                calls.incrementAndGet();
+                return "wrong response";
+              }
+            };
+    try (var api = Robolectric.buildActivity(ApiActivity.class).setup().visible()) {
+      ApiActivity a = api.get();
+      ((EditText) a.findViewById(R.id.api_address)).setText(OnlineOcrTest.SERVICE);
+      ((EditText) a.findViewById(R.id.api_key)).setText(OnlineOcrTest.KEY);
+      ((EditText) a.findViewById(R.id.api_model)).setText("vision-mini");
+      a.findViewById(R.id.api_test).performClick();
+      TextView status = a.findViewById(R.id.api_status);
+      waitFor(() -> a.getString(R.string.api_bad_test).equals(status.getText().toString()));
+      assertEquals(1, calls.get());
+      assertFalse(app.ocr.configured());
+    }
+  }
+
+  @Test
+  public void ocrSpinnerAnnouncesOfflineFallbackBeforeItFinishes() throws Exception {
+    configureOnline();
+    var gate = new java.util.concurrent.CountDownLatch(1);
+    app.newOcrClient =
+        () ->
+            new OcrClient(app) {
+              @Override
+              String recognize(String url, String model, String key, String mime, byte[] data)
+                  throws IOException {
+                throw new IOException();
+              }
+            };
+    app.newTextReader =
+        () ->
+            file -> {
+              gate.await(10, TimeUnit.SECONDS);
+              return "";
+            };
+    try (var c = openPhoto(localPhoto("DCIM/A/"), "com.tencent.mobileqq")) {
+      SaveActivity a = c.get();
+      TextView label = a.findViewById(R.id.ocr_busy);
+      View spinner = a.findViewById(R.id.ocr_spinner);
+      waitFor(() -> "正在离线识别…".contentEquals(label.getText()));
+      assertTrue(spinner.isShown());
+      gate.countDown();
+      waitFor(() -> !spinner.isShown());
+      assertTrue(a.findViewById(R.id.ocr_status).isShown());
+    } finally {
+      gate.countDown();
+    }
+  }
+
+  @Test
+  public void ocrOnlineRotationWhileInFlightNeverResendsOrOverwritesTyping() throws Exception {
+    configureOnline();
+    var started = new java.util.concurrent.atomic.AtomicInteger();
+    var gate = new java.util.concurrent.CountDownLatch(1);
+    app.newOcrClient =
+        () ->
+            new OcrClient(app) {
+              @Override
+              String recognize(String url, String model, String key, String mime, byte[] data)
+                  throws Exception {
+                started.incrementAndGet();
+                gate.await(6, TimeUnit.SECONDS);
+                return "不应覆盖手写内容";
+              }
+            };
+    try (var c = openPhoto(localPhoto("DCIM/A/"), "com.tencent.mobileqq")) {
+      waitFor(() -> started.get() == 1);
+      assertTrue(c.get().findViewById(R.id.ocr_spinner).isShown());
+      c.recreate();
+      waitFor(() -> c.get().findViewById(R.id.import_save).isEnabled());
+      assertTrue(c.get().findViewById(R.id.ocr_spinner).isShown());
+      EditText input = c.get().findViewById(R.id.sticker_description);
+      input.setText("手写描述");
+      assertFalse(c.get().findViewById(R.id.ocr_spinner).isShown());
+      gate.countDown();
+      TextScan scan = ReflectionHelpers.getField(c.get(), "scan");
+      waitFor(() -> scan.remaining() == 0);
+      assertEquals(1, started.get());
+      assertEquals("手写描述", input.getText().toString());
+    } finally {
+      gate.countDown();
+    }
+  }
+
+  @Test
+  public void ocrBatchOnlineResponsesAreSavedByImage() throws Exception {
+    configureOnline();
+    var calls = new java.util.concurrent.atomic.AtomicInteger();
+    app.newOcrClient =
+        () ->
+            new OcrClient(app) {
+              @Override
+              String recognize(String url, String model, String key, String mime, byte[] data) {
+                return "第" + calls.incrementAndGet() + "张！！！";
+              }
+            };
+    app.newTextReader =
+        () -> {
+          throw new AssertionError("Unexpected offline read");
+        };
+    var images = Arrays.asList(localPhoto("DCIM/A/"), localPhoto("DCIM/B/"));
+    try (var c = openBatch(images, "com.tencent.mobileqq")) {
+      waitFor(
+          () ->
+              ShadowAlertDialog.getLatestAlertDialog() != null
+                  && ShadowAlertDialog.getLatestAlertDialog().isShowing());
+      assertEquals(0, calls.get());
+      ShadowAlertDialog.getLatestAlertDialog()
+          .getButton(AlertDialog.BUTTON_POSITIVE)
+          .performClick();
+      waitFor(() -> c.get().findViewById(R.id.ocr_results).isShown());
+      fillPhoto(c.get()).performClick();
+      waitFor(c.get()::isFinishing);
+    }
+    assertEquals(2, calls.get());
+    assertEquals(1, Tags.filter(db.list(), "第1张 猫猫").size());
+    assertEquals(1, Tags.filter(db.list(), "第2张 猫猫").size());
+    assertTrue(db.list().stream().allMatch(s -> s.description.matches("第[12]张")));
+  }
+
+  @Test
+  public void ocrSymbolOnlyImageLeavesDescriptionEmptyAndCanBeSavedWithTags() throws Exception {
+    app.newTextReader = () -> file -> "？？？❤️～！";
+    try (var page = openPhoto(localPhoto("DCIM/A/"), "com.tencent.mobileqq")) {
+      SaveActivity a = page.get();
+      TextView status = a.findViewById(R.id.ocr_status);
+      waitFor(() -> a.getString(R.string.ocr_empty).contentEquals(status.getText()));
+      assertFalse(a.findViewById(R.id.ocr_spinner).isShown());
+      assertEquals(0, ((EditText) a.findViewById(R.id.sticker_description)).length());
+      fillPhoto(a).performClick();
+      waitFor(a::isFinishing);
+    }
+    assertEquals("", db.list().get(0).description);
+  }
+
+  private void selectOcr(SettingsActivity page, int id) {
+    page.findViewById(R.id.ocr_setting).performClick();
+    PopupWindow menu = ReflectionHelpers.getField(page, "dropdown");
+    menu.getContentView().findViewById(id).performClick();
   }
 
   private void firstUse() {

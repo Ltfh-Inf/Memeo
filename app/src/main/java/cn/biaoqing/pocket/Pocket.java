@@ -13,6 +13,8 @@ public final class Pocket extends Application {
   final ExecutorService images = Executors.newFixedThreadPool(3);
   final Handler main = new Handler(Looper.getMainLooper());
   Catalog catalog;
+  OcrSettings ocr;
+  java.util.function.Supplier<OcrClient> newOcrClient = () -> new OcrClient(this);
   java.util.function.Supplier<TextScan.Reader> newTextReader = () -> new OfflineText(this);
   java.util.function.Supplier<UpdateClient> newUpdateClient = () -> new UpdateClient(this);
   final java.util.Set<Runnable> changes = new java.util.HashSet<>();
@@ -32,6 +34,7 @@ public final class Pocket extends Application {
   public void onCreate() {
     super.onCreate();
     AppLanguage.migrate(this);
+    ocr = new OcrSettings(this);
     catalog = new Catalog(this);
     writes.execute(
         () -> {

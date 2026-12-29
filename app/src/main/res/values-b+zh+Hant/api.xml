@@ -1,0 +1,27 @@
+<resources>
+    <string name="api_title">AI 服務設定</string>
+    <string name="api_missing">尚未設定</string>
+    <string name="api_address">API 位址</string>
+    <string name="api_key">API Key</string>
+    <string name="api_model">模型名稱</string>
+    <string name="api_model_hint">輸入支援圖片的模型 ID</string>
+    <string name="api_saved_key">已儲存，留空沿用</string>
+    <string name="api_input_key">輸入 API Key</string>
+    <string name="api_show">顯示</string>
+    <string name="api_hide">隱藏</string>
+    <string name="api_test">測試連線</string>
+    <string name="api_testing">正在辨識測試圖片…</string>
+    <string name="api_success">測試成功，模型已正確讀取測試圖片</string>
+    <string name="api_bad_test">已連線，但測試圖片辨識錯誤。請確認模型支援圖片。</string>
+    <string name="api_protocol">請使用相容於 OpenAI Chat Completions 的視覺模型。測試只傳送一張自動產生的數字圖片，可能產生費用。</string>
+    <string name="api_privacy">線上模式下，新增圖片時會自動將圖片傳送給此服務商，可能產生費用。動圖只傳送第一幀，批次傳送前會先確認。請使用可信任的服務。金鑰會加密儲存在本機。</string>
+    <string name="api_clear">清除設定</string>
+    <string name="api_clear_notice">要清除位址、金鑰和模型名稱嗎？重新設定前會使用離線辨識。</string>
+    <string name="api_invalid_url">請輸入有效的 HTTPS 位址，不含帳號、查詢參數或片段。</string>
+    <string name="api_need_key">請輸入有效的 API Key。變更位址後需重新填寫。</string>
+    <string name="api_invalid_model">請填寫模型名稱</string>
+    <string name="api_auth_error">驗證失敗，請檢查金鑰和模型權限</string>
+    <string name="api_limit">請求受限，請檢查額度或稍後再試</string>
+    <string name="api_error">測試失敗，請檢查網路、介面位址和模型名稱</string>
+    <string name="api_save_error">無法安全儲存設定，請重新輸入金鑰再試</string>
+</resources>
