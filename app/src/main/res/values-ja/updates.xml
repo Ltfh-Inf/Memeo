@@ -24,6 +24,11 @@
     <string name="update_install_error">インストーラを開けません。再試行するか GitHub からダウンロードしてください。</string>
     <string name="update_no_browser">GitHub のリンクを開けるアプリがありません</string>
     <string name="update_no_settings">端末の設定で「不明なアプリのインストール」を開き、Memeo を選んでください。</string>
-    <string name="update_privacy">Memeo は手動で更新を確認またはダウンロードしたときだけ GitHub に接続します。画像、タグ、チャットの内容は送信しません。アプリ内更新にはインストールの許可が必要です。最終的に端末の確認画面で更新するかどうかを選べます。</string>
+    <string name="update_auto">更新を自動で確認</string>
+    <string name="update_auto_detail">ホーム画面を開くと、1 日に 1 回まで GitHub で更新を確認します。通知のみで、自動ダウンロードはしません。</string>
+    <string name="update_later">後で通知</string>
+    <string name="update_skip">このバージョンをスキップ</string>
+    <string name="update_skip_confirm">スキップする</string>
+    <string name="update_privacy">初期設定では、ホーム画面を開くと 1 日に 1 回まで GitHub に接続して更新を確認します。設定でオフにできます。手動確認やダウンロードの際にも GitHub に接続します。画像、タグ、説明、チャットの内容は送信しません。アプリ内でのダウンロードは「今すぐ更新」を選んだときだけ始まります。インストールには Android の確認が必要です。</string>
     <string name="update_no_abi">この端末のアーキテクチャに対応する APK はありません。GitHub でリリースの詳細を確認できます。</string>
 </resources>

@@ -38,6 +38,8 @@
     <item type="id" name="notice_agree" />
     <item type="id" name="info_update" />
     <item type="id" name="update_notes" />
+    <item type="id" name="update_auto" />
+    <item type="id" name="update_skip" />
     <item type="id" name="update_progress" />
     <item type="id" name="update_counter" />
     <item type="id" name="update_web" />

@@ -14,7 +14,8 @@ import java.util.Locale;
 
 /** Localized UI and the two user-initiated handoffs, to GitHub or the Android installer. */
 final class UpdatePrompt {
-  private final InfoActivity host;
+  private final Screen host;
+  private final AutoUpdates reminders;
   private final Ui ui;
   private final UpdateSession session;
   private Dialog dialog;
@@ -23,8 +24,13 @@ final class UpdatePrompt {
   private TextView counter;
 
   UpdatePrompt(InfoActivity host, UpdateSession session) {
+    this(host, session, null);
+  }
+
+  UpdatePrompt(Screen host, UpdateSession session, AutoUpdates reminders) {
     this.host = host;
     this.session = session;
+    this.reminders = reminders;
     ui = host.ui;
   }
 
@@ -53,6 +59,17 @@ final class UpdatePrompt {
   private void render() {
     if (host.isFinishing() || host.isDestroyed()) return;
     UpdateSession.State state = session.state;
+    if (reminders != null) {
+      if (state == CHECKING) return;
+      if (state == CURRENT
+          || state == CHECK_ERROR
+          || (state == AVAILABLE && !reminders.shouldShow(session.release))) {
+        session.cancel();
+        return;
+      }
+      // Never interrupt searching, editing or another window with a late result.
+      if (state == AVAILABLE && host instanceof MainActivity home && !home.idleHome()) return;
+    }
     if (state == CURRENT) {
       ui.toast(host.getString(R.string.update_current));
       session.cancel();
@@ -78,7 +95,11 @@ final class UpdatePrompt {
     dialog.setCanceledOnTouchOutside(false);
     dialog.setOnCancelListener(
         d -> {
-          if (d == dialog) session.cancel();
+          if (d == dialog) {
+            if (state == AVAILABLE && reminders != null)
+              reminders.remindLater(System.currentTimeMillis());
+            session.cancel();
+          }
         });
     int title =
         switch (state) {
@@ -102,15 +123,19 @@ final class UpdatePrompt {
     LinearLayout labels = ui.box(true);
     labels.addView(ui.text(host.getString(title), 20, INK, true));
     MemeoRelease release = session.release;
+    boolean reminder = state == AVAILABLE && reminders != null;
     if (release != null) {
       ui.gap(labels, 4);
       String subtitle = "v" + release.version;
+      if (reminder) subtitle = "v" + BuildConfig.VERSION_NAME + " → " + subtitle;
       if (release.size > 0 && (state == AVAILABLE || state == DOWNLOADING)) {
+        String details = size(release.size);
+        if (reminder) details = details.replace(' ', '\u00a0');
         if (release.abi != null)
-          subtitle += "  ·  " + ("arm64-v8a".equals(release.abi) ? "ARM64" : "ARM32");
-        subtitle += "  ·  " + size(release.size);
+          details = ("arm64-v8a".equals(release.abi) ? "ARM64" : "ARM32") + " · " + details;
+        subtitle += (reminder && width < 375 ? "\n" : " · ") + details;
       }
-      labels.addView(ui.text(subtitle, 14, VIOLET, true));
+      labels.addView(ui.text(subtitle, reminder ? 13 : 14, VIOLET, true));
     }
     ui.fill(header, labels, WRAP_CONTENT);
     ui.block(root, header, WRAP_CONTENT);
@@ -176,7 +201,34 @@ final class UpdatePrompt {
     scroll.setId(R.id.update_scroll);
     scroll.addView(content, MATCH_PARENT, WRAP_CONTENT);
     root.addView(scroll, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, 1));
-    ui.gap(root, 14);
+    addActions(root, state, ui.dp(windowWidth) - 2 * pad);
+    dialog.setContentView(root);
+    Window window = dialog.getWindow();
+    window.setBackgroundDrawableResource(android.R.color.transparent);
+    window.setLayout(ui.dp(windowWidth), WRAP_CONTENT);
+    window.setDimAmount(.32f);
+    dialog.show();
+  }
+
+  private void addActions(LinearLayout root, UpdateSession.State state, int available) {
+    MemeoRelease release = session.release;
+    boolean reminder = state == AVAILABLE && reminders != null;
+    TextView cancel =
+        ui.button(
+            host.getString(state == DOWNLOADING ? R.string.update_cancel : R.string.cancel),
+            0,
+            MUTED,
+            v -> {
+              if (reminder) {
+                if (session.skipVersion) reminders.skip(release);
+                else reminders.remindLater(System.currentTimeMillis());
+              }
+              session.cancel();
+            });
+    cancel.setId(R.id.update_cancel);
+    if (reminder) {
+      addSkipOption(root, cancel);
+    } else ui.gap(root, 14);
     if (state != CHECKING && state != DOWNLOADING) {
       TextView web = button(R.id.update_web, R.string.update_web, false, this::openRelease);
       TextView action =
@@ -195,43 +247,65 @@ final class UpdatePrompt {
                 button(R.id.update_install, R.string.update_install, true, this::install);
             default -> null;
           };
+      int third = (available - ui.dp(16)) / 3;
+      if (reminder
+          && action != null
+          && fits(web, third)
+          && fits(action, third)
+          && fits(cancel, third, host.getString(R.string.update_skip_confirm))
+          && fits(cancel, third, host.getString(R.string.update_later))) {
+        buttonRow(root, 8, cancel, web, action);
+        return;
+      }
+      int half = (available - ui.dp(12)) / 2;
       if (action == null) {
         ui.block(root, web, WRAP_CONTENT);
+      } else if (fits(web, half) && fits(action, half)) {
+        buttonRow(root, 12, web, action);
       } else {
-        int half = (ui.dp(windowWidth - 12) - 2 * pad) / 2;
-        if (fits(web, half) && fits(action, half)) {
-          LinearLayout buttons = ui.box(false);
-          ui.fill(buttons, web, WRAP_CONTENT);
-          ui.gap(buttons, 12);
-          ui.fill(buttons, action, WRAP_CONTENT);
-          ui.block(root, buttons, WRAP_CONTENT);
-        } else {
-          ui.block(root, action, WRAP_CONTENT);
-          ui.gap(root, 8);
-          ui.block(root, web, WRAP_CONTENT);
-        }
+        ui.block(root, action, WRAP_CONTENT);
+        ui.gap(root, 8);
+        ui.block(root, web, WRAP_CONTENT);
       }
     }
-    TextView cancel =
-        ui.button(
-            host.getString(state == DOWNLOADING ? R.string.update_cancel : R.string.cancel),
-            0,
-            MUTED,
-            v -> session.cancel());
-    cancel.setId(R.id.update_cancel);
     ui.block(root, cancel, WRAP_CONTENT);
-    dialog.setContentView(root);
-    Window window = dialog.getWindow();
-    window.setBackgroundDrawableResource(android.R.color.transparent);
-    window.setLayout(ui.dp(windowWidth), WRAP_CONTENT);
-    window.setDimAmount(.32f);
-    dialog.show();
+  }
+
+  private void addSkipOption(LinearLayout root, TextView cancel) {
+    cancel.setMinHeight(ui.dp(48));
+    cancel.setPadding(ui.dp(6), ui.dp(6), ui.dp(6), ui.dp(6));
+    CheckBox skip = new CheckBox(host);
+    skip.setId(R.id.update_skip);
+    skip.setText(R.string.update_skip);
+    skip.setTextColor(MUTED);
+    skip.setTextSize(14);
+    skip.setButtonTintList(android.content.res.ColorStateList.valueOf(VIOLET));
+    skip.setMinHeight(ui.dp(48));
+    skip.setChecked(session.skipVersion);
+    cancel.setText(session.skipVersion ? R.string.update_skip_confirm : R.string.update_later);
+    skip.setOnCheckedChangeListener(
+        (button, checked) -> {
+          session.skipVersion = checked;
+          cancel.setText(checked ? R.string.update_skip_confirm : R.string.update_later);
+        });
+    ui.block(root, skip, WRAP_CONTENT);
+  }
+
+  private void buttonRow(LinearLayout root, int gap, TextView... actions) {
+    LinearLayout row = ui.box(false);
+    for (TextView action : actions) {
+      if (row.getChildCount() > 0) ui.gap(row, gap);
+      ui.fill(row, action, WRAP_CONTENT);
+    }
+    ui.block(root, row, WRAP_CONTENT);
   }
 
   private boolean fits(TextView button, int width) {
-    return button.getPaint().measureText(button.getText().toString())
-            + button.getPaddingLeft()
-            + button.getPaddingRight()
+    return fits(button, width, button.getText().toString());
+  }
+
+  private boolean fits(TextView button, int width, String label) {
+    return button.getPaint().measureText(label) + button.getPaddingLeft() + button.getPaddingRight()
         <= width;
   }
 

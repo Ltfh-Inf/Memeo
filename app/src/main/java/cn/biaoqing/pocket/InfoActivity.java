@@ -132,7 +132,7 @@ public final class InfoActivity extends Screen {
     updates =
         getLastNonConfigurationInstance() instanceof UpdateSession retained
             ? retained
-            : new UpdateSession(getApplicationContext());
+            : new UpdateSession(pocket.newUpdateClient);
     prompt = new UpdatePrompt(this, updates);
     ui.navLink(
         links, R.id.info_update, R.string.update_check, R.drawable.ic_info_update, updates::check);

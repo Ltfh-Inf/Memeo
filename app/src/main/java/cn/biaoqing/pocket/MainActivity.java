@@ -31,15 +31,26 @@ public final class MainActivity extends EntryActivity {
   private TextView toggle, state;
   private ImageButton add;
   private boolean askingOverlay;
+  private boolean foreground;
+  private UpdateSession updates;
+  private UpdatePrompt updatePrompt;
+  private AutoUpdates reminders;
   private final Runnable update = this::status;
+
+  private record Retained(Selection selection, UpdateSession updates) {}
 
   @Override
   void createContent(Bundle saved) {
     askingOverlay = saved != null && saved.getBoolean("asking");
-    selection =
-        getLastNonConfigurationInstance() instanceof Selection retained
-            ? retained
-            : new Selection();
+    if (getLastNonConfigurationInstance() instanceof Retained retained) {
+      selection = retained.selection();
+      updates = retained.updates();
+    } else {
+      selection = new Selection();
+      updates = new UpdateSession(pocket.newUpdateClient);
+    }
+    reminders = new AutoUpdates(this);
+    updatePrompt = new UpdatePrompt(this, updates, reminders);
     checked = selection.checked;
     LinearLayout root = ui.box(true);
     header = ui.box(false);
@@ -272,11 +283,12 @@ public final class MainActivity extends EntryActivity {
 
   @Override
   public Object onRetainNonConfigurationInstance() {
-    return selection;
+    return selection == null ? null : new Retained(selection, updates);
   }
 
   @Override
   protected void onDestroy() {
+    if (updatePrompt != null) updatePrompt.destroy();
     if (selection != null && selection.owner == this) selection.owner = null;
     super.onDestroy();
   }
@@ -424,6 +436,42 @@ public final class MainActivity extends EntryActivity {
       stopService(new Intent(this, BubbleService.class));
     status();
     gallery.refresh();
+    foreground = true;
+    updatePrompt.resume();
+    checkOnHome();
+  }
+
+  @Override
+  protected void onPause() {
+    foreground = false;
+    if (updatePrompt != null) updatePrompt.pause();
+    super.onPause();
+  }
+
+  @Override
+  public void onWindowFocusChanged(boolean focused) {
+    super.onWindowFocusChanged(focused);
+    if (focused && foreground) {
+      // A result may have arrived underneath a dialog or the floating panel.
+      if (updates.state == UpdateSession.State.AVAILABLE) updatePrompt.resume();
+      checkOnHome();
+    }
+  }
+
+  boolean idleHome() {
+    return foreground
+        && hasWindowFocus()
+        && !selecting()
+        && editor == null
+        && !selection.busy
+        && !gallery.query.hasFocus()
+        && gallery.query.length() == 0;
+  }
+
+  private void checkOnHome() {
+    if (updates.state == UpdateSession.State.IDLE
+        && idleHome()
+        && reminders.reserve(System.currentTimeMillis())) updates.check();
   }
 
   private void status() {

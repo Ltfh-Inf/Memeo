@@ -14,6 +14,7 @@ public final class Pocket extends Application {
   final Handler main = new Handler(Looper.getMainLooper());
   Catalog catalog;
   java.util.function.Supplier<TextScan.Reader> newTextReader = () -> new OfflineText(this);
+  java.util.function.Supplier<UpdateClient> newUpdateClient = () -> new UpdateClient(this);
   final java.util.Set<Runnable> changes = new java.util.HashSet<>();
 
   void changed() {

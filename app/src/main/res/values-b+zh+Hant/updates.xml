@@ -24,6 +24,11 @@
     <string name="update_install_error">無法開啟系統安裝畫面，請重試或前往 GitHub 下載。</string>
     <string name="update_no_browser">找不到可開啟 GitHub 的應用程式</string>
     <string name="update_no_settings">請在系統設定中搜尋「安裝未知的應用程式」，選擇 Memeo</string>
-    <string name="update_privacy">只有手動檢查或下載更新時，Memeo 才會連線至 GitHub，不會上傳圖片、標籤或聊天內容。在應用程式內更新需要安裝權限，最後由你在系統畫面確認是否安裝。</string>
+    <string name="update_auto">自動檢查更新</string>
+    <string name="update_auto_detail">開啟首頁時連線至 GitHub，每天最多檢查一次。有新版時會提醒你，不會自動下載。</string>
+    <string name="update_later">稍後提醒</string>
+    <string name="update_skip">略過此版本</string>
+    <string name="update_skip_confirm">確認略過</string>
+    <string name="update_privacy">預設在開啟首頁時連線至 GitHub 檢查更新，每天最多一次，可在設定中關閉。手動檢查和下載更新也會連線至 GitHub。Memeo 不會上傳圖片、標籤、描述或聊天內容。點選「立即更新」才會在應用程式內下載安裝檔，安裝時須在系統畫面確認。</string>
     <string name="update_no_abi">此版本沒有適用於這台裝置架構的安裝檔，可前往 GitHub 查看版本詳情。</string>
 </resources>

@@ -351,6 +351,226 @@ public class UpdateTest {
     candidateMustUpgradeTheSameAppAndSigner();
   }
 
+  @Test
+  public void automaticCheckLimitsApplyAcrossRestartsAndOfflineDays() throws Exception {
+    AutoUpdates prefs = new AutoUpdates(app);
+    long now =
+        java.time.LocalDate.of(2026, 1, 1)
+            .atTime(23, 59)
+            .atZone(java.time.ZoneId.systemDefault())
+            .toInstant()
+            .toEpochMilli();
+    assertTrue(prefs.enabled());
+    assertTrue(prefs.reserve(now));
+    assertFalse(new AutoUpdates(app).reserve(now + 5000));
+    assertTrue(prefs.reserve(now + 60000));
+    long later = now + 65000;
+    prefs.remindLater(later);
+    assertFalse(new AutoUpdates(app).reserve(later + TimeUnit.HOURS.toMillis(72) - 1));
+    assertTrue(prefs.reserve(later + TimeUnit.HOURS.toMillis(72)));
+    prefs.setEnabled(false);
+    assertFalse(new AutoUpdates(app).reserve(later + TimeUnit.DAYS.toMillis(5)));
+    prefs.setEnabled(true);
+    assertTrue(prefs.reserve(later + TimeUnit.DAYS.toMillis(5)));
+  }
+
+  private ActivityController<MainActivity> home() {
+    EntryActivity.accept(app);
+    new AlbumDouble().install(app);
+    return Robolectric.buildActivity(MainActivity.class).setup().visible().windowFocusChanged(true);
+  }
+
+  private UpdateSession homeSession(MainActivity home) {
+    return ReflectionHelpers.getField(home, "updates");
+  }
+
+  @Test
+  public void automaticReminderSkipsOnlyThisReleaseAndManualChecksStillWork() throws Exception {
+    AtomicInteger count = new AtomicInteger();
+    ShadowBuild.setSupportedAbis(new String[] {"arm64-v8a"});
+    JSONObject data = armRelease();
+    data.getJSONObject("apks").getJSONObject("arm64-v8a").put("size", 18962133);
+    MemeoRelease next = MemeoRelease.parse(data.toString());
+    app.newUpdateClient =
+        () -> {
+          count.incrementAndGet();
+          return new Fixture(next);
+        };
+    try (var page = home()) {
+      Dialog d = dialog(R.id.update_skip);
+      assertEquals(1, count.get());
+      assertEquals(PREVIEW, ((TextView) d.findViewById(R.id.update_notes)).getText().toString());
+      assertEquals("稍后提醒", ((TextView) d.findViewById(R.id.update_cancel)).getText().toString());
+      screenshot(d.getWindow().getDecorView(), "automatic");
+      d.findViewById(R.id.update_skip).performClick();
+      page.recreate().windowFocusChanged(true);
+      Dialog recreated = dialog(R.id.update_skip);
+      assertFalse(d.isShowing());
+      assertTrue(((CheckBox) recreated.findViewById(R.id.update_skip)).isChecked());
+      assertEquals(
+          "确认跳过", ((TextView) recreated.findViewById(R.id.update_cancel)).getText().toString());
+      recreated.findViewById(R.id.update_cancel).performClick();
+      assertFalse(recreated.isShowing());
+      assertEquals(1, count.get());
+    }
+    AutoUpdates prefs = new AutoUpdates(app);
+    assertFalse(prefs.shouldShow(next));
+    MemeoRelease following =
+        MemeoRelease.parse(
+            metadata("9.0.0", "", 3).put("versionCode", CURRENT_CODE + 2).toString());
+    assertTrue(prefs.shouldShow(following));
+    try (var page = home()) {
+      assertEquals(1, count.get());
+      assertEquals(UpdateSession.State.IDLE, homeSession(page.get()).state);
+    }
+    prefs.setEnabled(false);
+    try (var page = about()) {
+      page.get().findViewById(R.id.info_update).performClick();
+      Dialog manual = dialog(R.id.update_now);
+      assertNull(manual.findViewById(R.id.update_skip));
+      assertEquals(2, count.get());
+      manual.findViewById(R.id.update_web).performClick();
+      assertEquals(
+          next.page, Shadows.shadowOf(page.get()).getNextStartedActivity().getDataString());
+    }
+  }
+
+  @Test
+  @Config(qualifiers = "en-rUS-w320dp-h568dp-port-mdpi")
+  public void laterPausesAutomaticChecksOnNarrowScreens() throws Exception {
+    Fixture fixture = new Fixture(release(NEXT, PREVIEW, 1765795));
+    app.newUpdateClient = () -> fixture;
+    try (var page = home()) {
+      Dialog d = dialog(R.id.update_skip);
+      View window = d.getWindow().getDecorView();
+      View later = d.findViewById(R.id.update_cancel);
+      int[] position = new int[2];
+      later.getLocationInWindow(position);
+      assertTrue(position[1] + later.getHeight() <= window.getHeight());
+      assertTrue(d.findViewById(R.id.update_notes).getHeight() > 0);
+      screenshot(window, "automatic-en");
+      later.performClick();
+      assertFalse(d.isShowing());
+      AutoUpdates prefs = new AutoUpdates(app);
+      assertFalse(prefs.reserve(System.currentTimeMillis() + TimeUnit.DAYS.toMillis(2)));
+      assertTrue(prefs.reserve(System.currentTimeMillis() + TimeUnit.DAYS.toMillis(3)));
+      assertTrue(prefs.shouldShow(fixture.target));
+    }
+  }
+
+  @Test
+  public void noAutomaticNetworkBeforeAgreementOrWithSettingOff() throws Exception {
+    AtomicInteger count = new AtomicInteger();
+    app.newUpdateClient =
+        () -> {
+          count.incrementAndGet();
+          return new Fixture(null);
+        };
+    try (var page = Robolectric.buildActivity(MainActivity.class).setup().visible()) {
+      dialog(R.id.notice_agree);
+      assertEquals(0, count.get());
+    }
+    EntryActivity.accept(app);
+    try (var page = Robolectric.buildActivity(SettingsActivity.class).setup().visible()) {
+      Switch option = page.get().findViewById(R.id.update_auto);
+      assertTrue(option.isChecked());
+      screenshot(page.get().getWindow().getDecorView(), "settings");
+      option.performClick();
+      page.recreate();
+      assertFalse(((Switch) page.get().findViewById(R.id.update_auto)).isChecked());
+    }
+    try (var page = home()) {
+      assertEquals(0, count.get());
+      assertEquals(UpdateSession.State.IDLE, homeSession(page.get()).state);
+    }
+  }
+
+  @Test
+  public void offlineCurrentAndSkippedChecksStaySilent() throws Exception {
+    MemeoRelease next = release(NEXT, PREVIEW, 3);
+    new AutoUpdates(app).skip(next);
+    for (MemeoRelease target :
+        new MemeoRelease[] {null, release(BuildConfig.VERSION_NAME, "", 3), next}) {
+      app.getSharedPreferences("auto_updates", Context.MODE_PRIVATE)
+          .edit()
+          .remove("last_day")
+          .apply();
+      AtomicInteger starts = new AtomicInteger();
+      app.newUpdateClient =
+          () -> {
+            starts.incrementAndGet();
+            return new Fixture(target);
+          };
+      try (var page = home()) {
+        UpdateSession session = homeSession(page.get());
+        waitFor(() -> session.state == UpdateSession.State.IDLE);
+        page.pause().stop().restart().resume().windowFocusChanged(true);
+        assertEquals(1, starts.get());
+        assertNull(ShadowToast.getTextOfLatestToast());
+        assertNull(ShadowDialog.getLatestDialog());
+      }
+    }
+  }
+
+  @Test
+  public void backgroundCheckCannotInterruptAnotherScreenOrIgnoreOptOut() throws Exception {
+    CountDownLatch allow = new CountDownLatch(1);
+    Fixture delayed =
+        new Fixture(release(NEXT, PREVIEW, 3)) {
+          @Override
+          MemeoRelease latest() throws IOException {
+            try {
+              if (!allow.await(5, TimeUnit.SECONDS)) throw new IOException();
+              return target;
+            } catch (InterruptedException interrupted) {
+              throw new IOException(interrupted);
+            }
+          }
+        };
+    app.newUpdateClient = () -> delayed;
+    try (var page = home()) {
+      UpdateSession session = homeSession(page.get());
+      assertEquals(UpdateSession.State.CHECKING, session.state);
+      assertNull(ShadowDialog.getLatestDialog());
+      page.pause().stop();
+      allow.countDown();
+      waitFor(() -> session.state == UpdateSession.State.AVAILABLE);
+      assertNull(ShadowDialog.getLatestDialog());
+      new AutoUpdates(app).setEnabled(false);
+      page.restart().resume().windowFocusChanged(true);
+      assertEquals(UpdateSession.State.IDLE, session.state);
+      assertNull(ShadowDialog.getLatestDialog());
+    } finally {
+      allow.countDown();
+    }
+  }
+
+  @Test
+  @Config(qualifiers = "zh-rCN-w700dp-h320dp-land-mdpi")
+  public void homeReminderOnlyDownloadsOnRequest() throws Exception {
+    AtomicInteger downloads = new AtomicInteger();
+    Fixture fixture =
+        new Fixture(release(NEXT, PREVIEW, 18962133)) {
+          @Override
+          File download(MemeoRelease release, LongConsumer progress) throws IOException {
+            downloads.incrementAndGet();
+            throw new IOException("offline");
+          }
+        };
+    app.newUpdateClient = () -> fixture;
+    try (var page = home()) {
+      Dialog d = dialog(R.id.update_skip);
+      assertEquals(0, downloads.get());
+      assertTrue(d.findViewById(R.id.update_scroll).getHeight() > 0);
+      screenshot(d.getWindow().getDecorView(), "automatic-landscape");
+      d.findViewById(R.id.update_now).performClick();
+      Dialog error = dialog(R.id.update_retry);
+      assertNull(error.findViewById(R.id.update_skip));
+      assertEquals(1, downloads.get());
+      assertNull(Shadows.shadowOf(page.get()).getNextStartedActivity());
+    }
+  }
+
   private ActivityController<InfoActivity> about() {
     return Robolectric.buildActivity(InfoActivity.class).setup().visible();
   }

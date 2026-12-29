@@ -10,7 +10,8 @@ import cn.biaoqing.pocket.PhotoImport.Policy;
 
 public final class SettingsActivity extends Screen {
   private TextView selector, language;
-  private Switch recognize;
+  private Switch recognize, autoCheck;
+  private AutoUpdates reminders;
   private PopupWindow dropdown;
 
   @Override
@@ -38,25 +39,14 @@ public final class SettingsActivity extends Screen {
     ui.gap(content, 10);
     language = addRow(content, R.string.language, R.id.language_dropdown);
     ui.gap(content, 10);
-    LinearLayout row = ui.box(false);
-    row.setBackground(ui.round(WHITE, 20));
-    row.setPadding(ui.dp(18), ui.dp(14), ui.dp(12), ui.dp(14));
-    LinearLayout copy = ui.box(true);
-    TextView title = ui.text(getString(R.string.ocr_title), 16, INK, true);
-    title.setLabelFor(R.id.ocr_setting);
-    copy.addView(title);
-    ui.gap(copy, 6);
-    copy.addView(ui.text(getString(R.string.ocr_explain), 13, MUTED, false));
-    ui.fill(row, copy, WRAP_CONTENT);
-    ui.gap(row, 10);
-    recognize = new Switch(this);
-    recognize.setId(R.id.ocr_setting);
-    recognize.setMinHeight(ui.dp(48));
+    recognize = addSwitch(content, R.string.ocr_title, R.string.ocr_explain, R.id.ocr_setting);
     recognize.setOnCheckedChangeListener(
         (button, checked) -> OfflineText.setEnabled(this, checked));
-    row.addView(recognize, WRAP_CONTENT, WRAP_CONTENT);
-    row.setOnClickListener(v -> recognize.toggle());
-    ui.block(content, row, WRAP_CONTENT);
+    ui.gap(content, 10);
+    reminders = new AutoUpdates(this);
+    autoCheck =
+        addSwitch(content, R.string.update_auto, R.string.update_auto_detail, R.id.update_auto);
+    autoCheck.setOnCheckedChangeListener((button, checked) -> reminders.setEnabled(checked));
     showCurrent();
     ui.gap(content, 22);
     LinearLayout links = ui.navGroup();
@@ -95,6 +85,27 @@ public final class SettingsActivity extends Screen {
     ui.root(this, root);
   }
 
+  private Switch addSwitch(LinearLayout content, int label, int detail, int id) {
+    LinearLayout row = ui.box(false);
+    row.setBackground(ui.round(WHITE, 20));
+    row.setPadding(ui.dp(18), ui.dp(14), ui.dp(12), ui.dp(14));
+    LinearLayout copy = ui.box(true);
+    TextView title = ui.text(getString(label), 16, INK, true);
+    title.setLabelFor(id);
+    copy.addView(title);
+    ui.gap(copy, 6);
+    copy.addView(ui.text(getString(detail), 13, MUTED, false));
+    ui.fill(row, copy, WRAP_CONTENT);
+    ui.gap(row, 10);
+    Switch toggle = new Switch(this);
+    toggle.setId(id);
+    toggle.setMinHeight(ui.dp(48));
+    row.addView(toggle, WRAP_CONTENT, WRAP_CONTENT);
+    row.setOnClickListener(v -> toggle.toggle());
+    ui.block(content, row, WRAP_CONTENT);
+    return toggle;
+  }
+
   private TextView addRow(LinearLayout content, int title, int id) {
     LinearLayout row = ui.box(false);
     row.setBackground(ui.round(WHITE, 20));
@@ -127,6 +138,7 @@ public final class SettingsActivity extends Screen {
 
   private void showCurrent() {
     recognize.setChecked(OfflineText.enabled(this));
+    autoCheck.setChecked(reminders.enabled());
     String value = getString(labelFor(PhotoImport.galleryDefault(this)));
     selector.setText(value);
     selector.setContentDescription(getString(R.string.import_current, value));

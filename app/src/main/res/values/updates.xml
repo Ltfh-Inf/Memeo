@@ -24,6 +24,11 @@
     <string name="update_install_error">Couldn’t open the system installer. Try again or download from GitHub.</string>
     <string name="update_no_browser">No app can open this GitHub link</string>
     <string name="update_no_settings">In Android settings, find “Install unknown apps” and select Memeo.</string>
-    <string name="update_privacy">Memeo connects to GitHub only when you check for or download an update. It never uploads your memes, tags or chats. In-app updates require permission to request installation. You confirm the installation in Android.</string>
+    <string name="update_auto">Automatically check for updates</string>
+    <string name="update_auto_detail">Check GitHub at most once a day when you open the home screen. Get a reminder without downloading the update.</string>
+    <string name="update_later">Remind me later</string>
+    <string name="update_skip">Skip this version</string>
+    <string name="update_skip_confirm">Confirm skip</string>
+    <string name="update_privacy">By default, Memeo checks GitHub at most once a day when you open the home screen. You can turn this off in Settings. Manual checks and downloads also connect to GitHub. Memeo never uploads your images, tags, descriptions or chats. In-app downloads start only when you choose Update now. Android asks you to confirm installation.</string>
     <string name="update_no_abi">This release has no APK for your device’s architecture. You can still view the release on GitHub.</string>
 </resources>

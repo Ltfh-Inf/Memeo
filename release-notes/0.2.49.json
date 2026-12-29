@@ -1,0 +1,6 @@
+{
+  "zh-CN": "• 打开主页时自动检查更新，每天最多一次。发现新版本才提醒，不会自动下载安装包。\n• 选择「稍后提醒」可暂停 3 天，也可以跳过此版本。\n• 可在设置中关闭自动检查，随时在「关于」中手动检查更新。",
+  "zh-TW": "• 開啟首頁時自動檢查更新，每天最多一次。有新版才會提醒，不會自動下載安裝檔。\n• 選擇「稍後提醒」可暫停 3 天，也可以略過此版本。\n• 可在設定中關閉自動檢查，隨時在「關於」中手動檢查更新。",
+  "en": "• Memeo checks for updates when you open the home screen, at most once a day. Only new versions trigger a reminder. Downloads are always your choice.\n• Snooze reminders for three days or skip a version.\n• Turn off automatic checks in Settings. You can still check manually in About.",
+  "ja": "• ホーム画面を開くと、1 日に 1 回まで更新を自動で確認します。新しいバージョンがある場合のみお知らせし、自動ではダウンロードしません。\n• 通知を 3 日間停止したり、このバージョンをスキップしたりできます。\n• 自動確認は設定でオフにできます。「このアプリについて」からいつでも手動で確認できます。"
+}

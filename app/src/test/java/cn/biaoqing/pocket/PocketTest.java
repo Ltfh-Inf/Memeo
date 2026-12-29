@@ -42,6 +42,7 @@ public class PocketTest {
   public void setup() throws Exception {
     app = (Pocket) RuntimeEnvironment.getApplication();
     EntryActivity.accept(app);
+    new AutoUpdates(app).setEnabled(false);
     app.newTextReader = () -> file -> "";
     db = app.catalog;
     album = new AlbumDouble();
@@ -4705,6 +4706,20 @@ public class PocketTest {
       waitFor(() -> !deletion.isShowing());
       assertEquals(1, db.list().size());
     }
+  }
+
+  @Test
+  public void sharingAndUsingTheFloatingPanelNeverCheckForUpdates() throws Exception {
+    new AutoUpdates(app).setEnabled(true);
+    app.newUpdateClient = () -> { throw new AssertionError("Only the home page may auto-check"); };
+    try (var share = openPhoto(localPhoto("DCIM/Camera/"), "com.tencent.mm")) {
+      waitFor(() -> share.get().findViewById(R.id.import_save) != null);
+    }
+    try (FloatingIcon icon = new FloatingIcon()) {
+      icon.host.expand();
+      assertNotNull(ReflectionHelpers.getField(icon.host, "panel"));
+    }
+    assertTrue(new AutoUpdates(app).reserve(System.currentTimeMillis()));
   }
 
   private void firstUse() {

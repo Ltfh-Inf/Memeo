@@ -1,6 +1,5 @@
 package cn.biaoqing.pocket;
 
-import android.content.Context;
 import android.os.*;
 import java.io.*;
 import java.util.function.Supplier;
@@ -31,10 +30,7 @@ final class UpdateSession {
   MemeoRelease release;
   File file;
   long bytes;
-
-  UpdateSession(Context context) {
-    this(() -> new UpdateClient(context));
-  }
+  boolean skipVersion;
 
   UpdateSession(Supplier<UpdateClient> factory) {
     clientFactory = factory;
@@ -54,6 +50,7 @@ final class UpdateSession {
     if (job != null) job.cancel();
     job = null;
     release = null;
+    skipVersion = false;
     file = null;
     show(State.IDLE);
   }

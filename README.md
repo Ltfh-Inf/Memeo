@@ -157,7 +157,7 @@ Thank you for every star ⭐, every suggestion and every cup of coffee ☕.
 
 Memeo does not supply memes. You decide which images to import and whom to share them with. You are responsible for how you use them. Respect copyright, privacy, image rights and the rules of the receiving platform.
 
-See **Settings → Disclaimer** for the full notice. Memeo only connects to GitHub when you check for or download an update. The illustrations use sample memes and a fictional group chat.
+See **Settings → Disclaimer** for the full notice. Starting with 0.2.49, Memeo checks GitHub for updates when you open the home screen, at most once a day. You can turn this off in Settings. Downloads start only when you request them. The illustrations use sample memes and a fictional group chat.
 
 ## License
 

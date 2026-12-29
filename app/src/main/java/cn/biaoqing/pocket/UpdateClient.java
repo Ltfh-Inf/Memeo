@@ -14,7 +14,7 @@ import java.util.function.*;
 import javax.net.ssl.HttpsURLConnection;
 import org.json.JSONException;
 
-/** A single, cancellable, user-initiated transfer. Never runs on the UI thread. */
+/** A single cancellable transfer. Network I/O never runs on the UI thread. */
 class UpdateClient {
   static final class InvalidApk extends IOException {}
 
