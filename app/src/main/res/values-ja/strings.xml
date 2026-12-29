@@ -139,6 +139,7 @@
     <string name="about_intro">画像にタグや説明を付けておけば、チャットを開いたまま検索し、そのままドラッグして送れます。</string>
     <string name="developer">開発者</string>
     <string name="about_more">その他</string>
+    <string name="project_home">GitHub リポジトリ</string>
     <string name="project_license">プロジェクトのライセンス</string>
     <string name="third_party">第三者の著作権表示</string>
     <string name="license_note">Memeo 独自のコードと素材には MIT + NO CLAUDE 1.0 が適用されます。Anthropic など規定の対象は許諾から除外されます。第三者のコンポーネントには個別のライセンスが適用されます。</string>

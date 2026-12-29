@@ -179,6 +179,10 @@ final class Ui {
   }
 
   void navLink(LinearLayout links, int id, int label, int icon, Runnable open) {
+    navLink(links, id, label, icon, R.drawable.ic_info_next, open);
+  }
+
+  void navLink(LinearLayout links, int id, int label, int icon, int endIcon, Runnable open) {
     if (links.getChildCount() > 0) {
       View divider = new View(c);
       divider.setBackgroundColor(SOFT);
@@ -194,7 +198,7 @@ final class Ui {
     row.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
     row.setPaddingRelative(dp(18), dp(12), dp(16), dp(12));
     row.setCompoundDrawablePadding(dp(14));
-    row.setCompoundDrawablesRelativeWithIntrinsicBounds(icon, 0, R.drawable.ic_info_next, 0);
+    row.setCompoundDrawablesRelativeWithIntrinsicBounds(icon, 0, endIcon, 0);
     block(links, row, WRAP_CONTENT);
   }
 

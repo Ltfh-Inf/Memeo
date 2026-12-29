@@ -144,6 +144,7 @@
     <string name="about_intro">Organize memes with tags or descriptions, then search and drag them into the chat you’re in.</string>
     <string name="developer">Developer</string>
     <string name="about_more">More</string>
+    <string name="project_home">Project on GitHub</string>
     <string name="project_license">Project license</string>
     <string name="third_party">Third-party notices</string>
     <string name="license_note">Memeo’s original code and assets use MIT + NO CLAUDE 1.0, which excludes Anthropic and other parties defined in the license. Third-party components have their own licenses.</string>

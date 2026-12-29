@@ -5301,6 +5301,17 @@ public class PocketTest {
               a.getString(R.string.version_label, BuildConfig.VERSION_NAME)));
       assertNotNull(find(content, TextView.class, a.getString(R.string.about_intro)));
       screenshot(content, "about-" + name);
+      TextView repository = a.findViewById(R.id.info_project);
+      assertEquals(a.getString(R.string.project_home), repository.getText().toString());
+      assertTrue(bounds(a.findViewById(R.id.info_update)).bottom <= bounds(repository).top);
+      assertTrue(bounds(repository).bottom <= bounds(a.findViewById(R.id.info_help)).top);
+      assertNull(Shadows.shadowOf(a).getNextStartedActivity());
+      assertTrue(repository.performClick());
+      Intent link = Shadows.shadowOf(a).getNextStartedActivity();
+      assertEquals(Intent.ACTION_VIEW, link.getAction());
+      assertEquals("https://github.com/Ltfh-Inf/Memeo", link.getDataString());
+      assertNull(link.getPackage());
+      assertFalse(a.isFinishing());
       a.findViewById(R.id.info_help).performClick();
       AlertDialog dialog = ShadowAlertDialog.getLatestAlertDialog();
       assertTrue(dialog.isShowing());

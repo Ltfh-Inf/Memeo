@@ -7,7 +7,8 @@ import org.json.*;
 
 /** Only stable releases from this repository. The manifest never supplies download URLs. */
 final class MemeoRelease {
-  static final String SITE = "https://github.com/Ltfh-Inf/Memeo/releases";
+  static final String PROJECT = "https://github.com/Ltfh-Inf/Memeo";
+  static final String SITE = PROJECT + "/releases";
   static final String MANIFEST = SITE + "/latest/download/version.json";
   private static final Pattern VERSION =
       Pattern.compile("([0-9]{1,9})\\.([0-9]{1,9})\\.([0-9]{1,9})");

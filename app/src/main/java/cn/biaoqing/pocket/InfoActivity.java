@@ -4,6 +4,7 @@ import static android.view.ViewGroup.LayoutParams.*;
 import static cn.biaoqing.pocket.Ui.*;
 
 import android.content.*;
+import android.net.Uri;
 import android.os.Bundle;
 import android.view.*;
 import android.widget.*;
@@ -136,6 +137,13 @@ public final class InfoActivity extends Screen {
     prompt = new UpdatePrompt(this, updates);
     ui.navLink(
         links, R.id.info_update, R.string.update_check, R.drawable.ic_info_update, updates::check);
+    ui.navLink(
+        links,
+        R.id.info_project,
+        R.string.project_home,
+        R.drawable.ic_info_project,
+        R.drawable.ic_info_external,
+        this::openProject);
     ui.navLink(links, R.id.info_help, R.string.help, R.drawable.ic_import_ask, this::instructions);
     licenseLink(links);
     ui.navLink(
@@ -145,6 +153,14 @@ public final class InfoActivity extends Screen {
         R.drawable.ic_info_third,
         () -> open(this, Page.THIRD_PARTY));
     ui.block(content, links, WRAP_CONTENT);
+  }
+
+  private void openProject() {
+    try {
+      startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(MemeoRelease.PROJECT)));
+    } catch (ActivityNotFoundException | SecurityException unavailable) {
+      ui.toast(getString(R.string.update_no_browser));
+    }
   }
 
   private void licenseLink(LinearLayout links) {

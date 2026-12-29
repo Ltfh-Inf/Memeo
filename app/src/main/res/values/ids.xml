@@ -37,6 +37,7 @@
     <item type="id" name="notice_exit" />
     <item type="id" name="notice_agree" />
     <item type="id" name="info_update" />
+    <item type="id" name="info_project" />
     <item type="id" name="update_notes" />
     <item type="id" name="update_auto" />
     <item type="id" name="update_skip" />

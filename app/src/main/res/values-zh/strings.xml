@@ -139,6 +139,7 @@
     <string name="about_intro">给表情加标签或描述，在聊天窗口搜到后，直接拖进当前会话。</string>
     <string name="developer">开发者</string>
     <string name="about_more">更多</string>
+    <string name="project_home">GitHub 项目主页</string>
     <string name="project_license">项目许可</string>
     <string name="third_party">第三方声明</string>
     <string name="license_note">Memeo 的原创代码和自有资源采用 MIT + NO CLAUDE 1.0。许可条款排除 Anthropic 等特定主体。第三方组件另有各自的许可。</string>
