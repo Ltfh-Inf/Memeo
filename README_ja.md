@@ -15,13 +15,13 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Ltfh-Inf/Memeo/releases/download/v0.2.45/Memeo-0.2.45.apk"><img src="./docs/images/download-ja.svg" alt="APK をダウンロード v0.2.45" width="314" height="46"></a>
+  <a href="https://github.com/Ltfh-Inf/Memeo/releases/latest"><img src="./docs/images/download-ja.svg" alt="最新版の APK をダウンロード" width="314" height="46"></a>
   &nbsp;
-  <a href="https://github.com/Ltfh-Inf/Memeo/releases/latest"><img src="./docs/images/release-log-ja.svg" alt="更新履歴" width="137" height="46"></a>
+  <a href="https://github.com/Ltfh-Inf/Memeo/releases"><img src="./docs/images/release-log-ja.svg" alt="更新履歴" width="137" height="46"></a>
 </p>
 
 <p align="center">
-  <sub>Android 8.0+　·　1.77 MiB　·　<a href="#ライセンス">MITNC-1.0</a></sub>
+  <sub>Android 8.0+　·　ARM64 / ARM32　·　<a href="#ライセンス">MITNC-1.0</a></sub>
 </p>
 
 <p align="center">
