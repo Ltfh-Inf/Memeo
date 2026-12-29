@@ -103,6 +103,7 @@ These results cover dragging images from Memeo’s floating panel into a chat on
 | --- | :---: | :---: |
 | QQ | ✅ Can send | ✅ Plays in chat |
 | WeChat | ✅ Can send | ⚠️ May appear as a still image or fail to send |
+| X (formerly Twitter) | ✅ Can send | Untested |
 | Telegram | Untested | Untested |
 | Facebook | Untested | Untested |
 | WhatsApp | Untested | Untested |
