@@ -14,7 +14,7 @@
     <string name="api_success">測試成功，模型已正確讀取測試圖片</string>
     <string name="api_bad_test">已連線，但測試圖片辨識錯誤。請確認模型支援圖片。</string>
     <string name="api_protocol">請使用相容於 OpenAI Chat Completions 的視覺模型。測試只傳送一張自動產生的數字圖片，可能產生費用。</string>
-    <string name="api_privacy">線上模式下，新增圖片時會自動將圖片傳送給此服務商，可能產生費用。動圖只傳送第一幀，批次傳送前會先確認。請使用可信任的服務。金鑰會加密儲存在本機。</string>
+    <string name="api_privacy">線上模式下，新增圖片時會自動將圖片傳送給此服務商，可能產生費用。動圖只傳送第一幀。批次傳送前預設會詢問，可在「AI 服務設定」中恢復提醒。請使用可信任的服務。金鑰會加密儲存在本機。</string>
     <string name="api_clear">清除設定</string>
     <string name="api_clear_notice">要清除位址、金鑰和模型名稱嗎？重新設定前會使用離線辨識。</string>
     <string name="api_invalid_url">請輸入有效的 HTTPS 位址，不含帳號、查詢參數或片段。</string>

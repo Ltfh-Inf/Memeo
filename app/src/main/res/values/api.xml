@@ -14,7 +14,7 @@
     <string name="api_success">Success. The model read the test image.</string>
     <string name="api_bad_test">Connected, but the model misread the test image. Check its vision support.</string>
     <string name="api_protocol">Use a vision model compatible with OpenAI Chat Completions. Testing sends one generated image of numbers and may incur a charge.</string>
-    <string name="api_privacy">In online mode, adding an image sends it to this provider and may incur fees. Only the first frame of an animation is sent. You will be asked before sending a batch. Choose a trusted provider. Your key is encrypted on this device.</string>
+    <string name="api_privacy">In online mode, adding an image sends it to this provider and may incur fees. Only the first frame of an animation is sent. Memeo asks before sending a batch by default. You can restore the prompt in AI service settings. Choose a trusted provider. Your key is encrypted on this device.</string>
     <string name="api_clear">Clear configuration</string>
     <string name="api_clear_notice">Remove the address, key and model? Recognition will run offline until you configure a provider again.</string>
     <string name="api_invalid_url">Enter an HTTPS URL without credentials, query parameters or fragments.</string>

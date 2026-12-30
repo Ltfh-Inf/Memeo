@@ -75,8 +75,24 @@ final class OcrSettings {
     return mode() == Mode.ONLINE && configured();
   }
 
+  private static final String BATCH_AUTO = "ocr_batch_auto";
+
+  boolean automaticBatch() {
+    return online() && prefs.getBoolean(BATCH_AUTO, false);
+  }
+
+  void setAutomaticBatch(boolean enabled) {
+    prefs.edit().putBoolean(BATCH_AUTO, enabled).apply();
+  }
+
   void clear() {
-    prefs.edit().remove("ocr_address").remove("ocr_model").remove("ocr_token").apply();
+    prefs
+        .edit()
+        .remove(BATCH_AUTO)
+        .remove("ocr_address")
+        .remove("ocr_model")
+        .remove("ocr_token")
+        .apply();
   }
 
   static String endpoint(String address) {
@@ -124,9 +140,10 @@ final class OcrSettings {
               + Base64.encodeToString(
                   cipher.doFinal(key.getBytes(StandardCharsets.UTF_8)), Base64.NO_WRAP);
     }
-    if (!prefs
-        .edit()
-        .putString("ocr_address", address)
+    SharedPreferences.Editor edit = prefs.edit();
+    if (!address.equals(address()) || !model.equals(model()) || !key.isEmpty())
+      edit.remove(BATCH_AUTO);
+    if (!edit.putString("ocr_address", address)
         .putString("ocr_model", model)
         .putString("ocr_token", token)
         .commit()) throw new java.io.IOException();

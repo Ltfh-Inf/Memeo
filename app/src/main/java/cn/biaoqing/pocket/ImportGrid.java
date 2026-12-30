@@ -7,6 +7,7 @@ import android.app.Dialog;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Path;
+import android.net.Uri;
 import android.view.*;
 import android.widget.*;
 import java.util.*;
@@ -23,21 +24,67 @@ final class ImportGrid {
   private final List<ImageView> images = new ArrayList<>();
   private Dialog dialog;
   private boolean locked;
+  private final BatchDraft draft;
+  private Dialog large;
+  private final List<Tile> tiles = new ArrayList<>();
+  private final TextView markAll, clear;
+  private List<String> common = Collections.emptyList();
 
-  ImportGrid(SaveActivity activity, Runnable changed) {
+  ImportGrid(SaveActivity activity, BatchDraft draft, Runnable changed) {
     host = activity;
+    this.draft = draft;
     this.changed = changed;
     ui = activity.ui;
     view = ui.box(true);
     view.setId(R.id.batch_preview);
-    count = ui.button("", Color.TRANSPARENT, MUTED, v -> review());
+    count = ui.button("", Color.TRANSPARENT, MUTED, v -> review(null));
     count.setId(R.id.batch_count);
     count.setPadding(0, 0, 0, 0);
-    count.setTextSize(14);
+    count.setTextSize(13);
+    markAll = action(R.string.multi_all, v -> mark(true));
+    clear = action(R.string.batch_unmark, v -> mark(false));
+    markAll.setId(R.id.batch_mark_all);
+    clear.setId(R.id.batch_unmark);
+  }
+
+  private TextView action(int label, View.OnClickListener click) {
+    TextView button = ui.button(host.getString(label), 0, VIOLET, click);
+    button.setTextSize(13);
+    button.setPadding(ui.dp(6), 0, ui.dp(6), 0);
+    return button;
+  }
+
+  void setCommon(List<String> words) {
+    common = words;
+  }
+
+  private void mark(boolean yes) {
+    if (locked) return;
+    draft.labels.marked.clear();
+    if (yes) draft.labels.marked.addAll(BatchDraft.eligible(selected));
+    refreshMarks();
+  }
+
+  void refreshMarks() {
+    int total = eligible(), n = draft.labels.marked.size();
+    clear.setEnabled(!locked && n > 0);
+    clear.setAlpha(clear.isEnabled() ? 1 : .45f);
+    markAll.setEnabled(!locked && n < total);
+    markAll.setAlpha(markAll.isEnabled() ? 1 : .45f);
+    for (Tile tile : tiles) tile.paintMark(draft.labels);
+    int skip = selected.size() - total;
+    count.setText(
+        n > 0
+            ? host.getString(R.string.batch_marked, n, total)
+            : skip == 0
+                ? host.getString(R.string.batch_selected, selected.size())
+                : host.getString(R.string.batch_selected_skip, selected.size(), skip));
+    host.labelsChanged();
   }
 
   void set(List<ImportItem> items, int[] excluded) {
     all = items;
+    selected.clear();
     selected.addAll(items);
     if (excluded != null)
       for (int i : excluded) if (i >= 0 && i < all.size()) selected.remove(all.get(i));
@@ -61,14 +108,18 @@ final class ImportGrid {
     return n;
   }
 
-  void lock() {
-    locked = true;
-    count.setEnabled(false);
+  void setLocked(boolean value) {
+    locked = value;
+    count.setEnabled(!locked);
+    refreshMarks();
   }
 
   private void paint() {
     for (ImageView v : images) Pictures.stop(v);
     images.clear();
+    tiles.clear();
+    draft.labels.retain(BatchDraft.eligible(selected));
+    if (count.getParent() instanceof LinearLayout old) old.removeAllViews();
     view.removeAllViews();
     List<ImportItem> picked = selected();
     int slots = Math.min(6, picked.size());
@@ -89,41 +140,54 @@ final class ImportGrid {
         images.add(tile.photo);
         tile.setOnClickListener(
             v -> {
-              if (extra > 0) review();
-              else preview(item);
+              if (locked) return;
+              if (extra > 0) review(null);
+              else if (item.existing == null) {
+                draft.labels.toggle(item.uri);
+                refreshMarks();
+              } else preview(item);
             });
-        if (extra == 0 && picked.size() > 1) {
-          TextView cross = ui.text("×", 17, WHITE, true);
-          cross.setGravity(Gravity.CENTER);
-          cross.setBackground(ui.round(0x990e0c22, 16));
-          FrameLayout remove = new FrameLayout(host);
-          remove.setContentDescription(host.getString(R.string.batch_remove_at, idx + 1));
-          FrameLayout.LayoutParams icon =
-              new FrameLayout.LayoutParams(ui.dp(22), ui.dp(22), Gravity.TOP | Gravity.END);
-          icon.topMargin = icon.rightMargin = ui.dp(5);
-          remove.addView(cross, icon);
-          remove.setOnClickListener(v -> remove(item));
-          tile.addView(
-              remove,
-              new FrameLayout.LayoutParams(ui.dp(42), ui.dp(42), Gravity.TOP | Gravity.END));
+        if (extra == 0) {
+          tiles.add(tile);
+          tile.setOnLongClickListener(
+              v -> {
+                preview(item);
+                return true;
+              });
+          if (picked.size() > 1) tile.cross(idx, () -> remove(item));
         }
         ui.fill(row, tile, WRAP_CONTENT);
       }
       ui.block(view, row, WRAP_CONTENT);
     }
-    int skip = selected.size() - eligible();
-    count.setText(
-        skip == 0
-            ? host.getString(R.string.batch_selected, selected.size())
-            : host.getString(R.string.batch_selected_skip, selected.size(), skip));
-    ui.block(view, count, WRAP_CONTENT);
+    LinearLayout line = ui.box(false);
+    ui.fill(line, count, WRAP_CONTENT);
+    line.addView(markAll);
+    line.addView(clear);
+    ui.block(view, line, WRAP_CONTENT);
+    refreshMarks();
     changed.run();
   }
 
   private void remove(ImportItem item) {
     if (locked || selected.size() <= 1) return;
+    List<ImportItem> old = selected();
+    BatchDraft.Labels previous = draft.labels.copy();
     selected.remove(item);
     paint();
+    host.offerUndo(
+        () -> {
+          if (locked) return;
+          selected.clear();
+          selected.addAll(old);
+          // Undo the removal only. Keep any later changes to the tag selection.
+          boolean wasMarked = previous.marked.contains(item.uri);
+          previous.marked.clear();
+          previous.marked.addAll(draft.labels.marked);
+          if (wasMarked) previous.marked.add(item.uri);
+          draft.labels = previous;
+          paint();
+        });
   }
 
   private Dialog popup(LinearLayout root, int width) {
@@ -135,137 +199,238 @@ final class ImportGrid {
     d.setContentView(root);
     d.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
     d.getWindow().setLayout(ui.dp(width), WRAP_CONTENT);
-    d.setOnDismissListener(
-        v -> {
-          if (dialog == d) dialog = null;
-        });
-    dialog = d;
     return d;
   }
 
-  private void preview(ImportItem item) {
-    if (locked || dialog != null) return;
+  void preview(ImportItem item) {
+    if (locked || large != null) return;
     LinearLayout panel = ui.box(true);
     int width = Math.min(host.getResources().getConfiguration().screenWidthDp - 24, 392);
     Dialog d = popup(panel, width);
+    large = d;
     ImageView image = new ImageView(host);
     image.setScaleType(ImageView.ScaleType.FIT_CENTER);
     image.setContentDescription(host.getString(R.string.preview));
     int height = host.getResources().getConfiguration().screenHeightDp;
     ui.block(panel, image, ui.dp(Math.max(90, Math.min(width - 28, height - 160))));
-    ui.gap(panel, 12);
-    LinearLayout row = ui.box(false);
-    ui.fill(
-        row, ui.button(host.getString(R.string.back), SOFT, INK, v -> d.dismiss()), WRAP_CONTENT);
-    if (selected.size() > 1) {
-      ui.gap(row, 10);
-      ui.fill(
-          row,
-          ui.button(
-              host.getString(R.string.batch_remove),
-              TINT,
-              VIOLET,
-              v -> {
-                d.dismiss();
-                remove(item);
-              }),
-          WRAP_CONTENT);
-    }
-    panel.addView(row);
+    image.setOnClickListener(v -> d.dismiss());
     d.setOnDismissListener(
         v -> {
           Pictures.stop(image);
-          if (dialog == d) dialog = null;
+          large = null;
         });
     d.show();
     Pictures.show(image, null, item.uri, 1100, true);
   }
 
-  private void review() {
-    if (locked || dialog != null || all.isEmpty()) return;
-    int width = Math.min(host.getResources().getConfiguration().screenWidthDp - 24, 440);
-    int height = host.getResources().getConfiguration().screenHeightDp;
-    int cols = width < 320 ? 3 : 4;
-    LinearLayout panel = ui.box(true);
-    Dialog d = popup(panel, width);
-    Set<ImportItem> draft = new HashSet<>(selected);
-    TextView title = ui.text(host.getString(R.string.batch_selected, draft.size()), 17, INK, true);
-    title.setGravity(Gravity.CENTER);
-    ui.block(panel, title, WRAP_CONTENT);
-    ui.gap(panel, 14);
-    GridView grid = new GridView(host);
-    grid.setId(R.id.batch_all);
-    grid.setNumColumns(cols);
-    grid.setHorizontalSpacing(ui.dp(6));
-    grid.setVerticalSpacing(ui.dp(6));
-    grid.setSelector(android.R.color.transparent);
-    BaseAdapter adapter =
-        new BaseAdapter() {
-          public int getCount() {
-            return all.size();
-          }
+  void review(String tag) {
+    if (locked || dialog != null || selected.isEmpty()) return;
+    host.clearUndo();
+    new Album(tag).show();
+  }
 
-          public ImportItem getItem(int position) {
-            return all.get(position);
-          }
+  private final class Album extends BaseAdapter {
+    final String tag;
+    final BatchPanel panel;
+    final GridView grid = new GridView(host);
+    final List<ImportItem> items = selected();
+    final BatchDraft.Labels labels = draft.labels.copy();
+    final TextView progress, apply, undo, allButton, none;
+    final LinearLayout rail = ui.box(false);
+    final Map<ImageView, Boolean> shown = new WeakHashMap<>();
 
-          public long getItemId(int position) {
-            return position;
-          }
+    Album(String tag) {
+      this.tag = tag;
+      if (tag != null) {
+        labels.marked.clear();
+        labels.marked.addAll(labels.groups.get(tag));
+      }
+      panel = new BatchPanel(host, tag == null ? host.getString(R.string.batch_album) : tag, true);
+      LinearLayout owner = panel.content;
+      LinearLayout controls = ui.box(false);
+      progress = ui.text("", 14, MUTED, false);
+      ui.fill(controls, progress, WRAP_CONTENT);
+      allButton =
+          action(
+              R.string.multi_all,
+              v -> {
+                labels.marked.addAll(BatchDraft.eligible(items));
+                refresh();
+              });
+      none =
+          action(
+              R.string.batch_unmark,
+              v -> {
+                labels.marked.clear();
+                refresh();
+              });
+      controls.addView(allButton);
+      controls.addView(none);
+      ui.block(owner, controls, WRAP_CONTENT);
+      grid.setId(R.id.batch_all);
+      grid.setNumColumns(3);
+      grid.setHorizontalSpacing(ui.dp(8));
+      grid.setVerticalSpacing(ui.dp(8));
+      grid.setSelector(android.R.color.transparent);
+      grid.setAdapter(this);
+      grid.setOnItemClickListener(
+          (p, v, pos, id) -> {
+            ImportItem current = items.get(pos);
+            if (current.existing == null) {
+              labels.toggle(current.uri);
+              refresh();
+            } else preview(current);
+          });
+      grid.setOnItemLongClickListener(
+          (p, v, pos, id) -> {
+            preview(items.get(pos));
+            return true;
+          });
+      ui.weight(owner, grid);
+      ui.gap(owner, 10);
+      undo = action(R.string.multi_undo, null);
+      undo.setVisibility(View.GONE);
+      ui.block(owner, undo, WRAP_CONTENT);
+      LinearLayout footer = ui.box(false);
+      ui.fill(footer, rail, WRAP_CONTENT);
+      apply =
+          ui.button(
+              "",
+              VIOLET,
+              WHITE,
+              v -> {
+                if (tag != null) {
+                  labels.groups.remove(tag);
+                  commit();
+                  return;
+                }
+                Set<Uri> target =
+                    labels.marked.isEmpty()
+                        ? BatchDraft.eligible(items)
+                        : new LinkedHashSet<>(labels.marked);
+                BatchPanel.addTags(
+                    host,
+                    target.size(),
+                    common,
+                    words -> {
+                      labels.add(words, target);
+                      labels.marked.clear();
+                      refresh();
+                    });
+              });
+      apply.setId(R.id.batch_group_add);
+      footer.addView(apply);
+      ui.block(owner, footer, WRAP_CONTENT);
+      panel.done.setOnClickListener(
+          v -> {
+            if (tag != null) {
+              if (labels.marked.isEmpty()) return;
+              labels.groups.put(tag, new LinkedHashSet<>(labels.marked));
+            }
+            commit();
+          });
+    }
 
-          public View getView(int position, View convertView, ViewGroup parent) {
-            Tile tile = convertView instanceof Tile recycled ? recycled : new Tile();
-            ImportItem item = getItem(position);
-            tile.bind(item, position, 0);
-            boolean active = draft.contains(item);
-            tile.photo.setAlpha(active ? 1f : .4f);
-            tile.setSelected(active);
-            TextView check = ui.text(active ? "✓" : "", 13, WHITE, true);
-            check.setGravity(Gravity.CENTER);
-            check.setBackground(ui.round(active ? VIOLET : 0x663b3551, 16));
-            tile.addView(check, tile.corner(Gravity.TOP | Gravity.END, ui.dp(20), ui.dp(20)));
-            return tile;
-          }
-        };
-    grid.setAdapter(adapter);
-    int rows = (all.size() + cols - 1) / cols;
-    int wanted = rows * ((width - 28) / cols + 6);
-    ui.block(panel, grid, ui.dp(Math.min(wanted, Math.max(90, height - 210))));
-    ui.gap(panel, 14);
-    LinearLayout actions = ui.box(false);
-    ui.fill(
-        actions,
-        ui.button(host.getString(R.string.cancel), SOFT, INK, v -> d.dismiss()),
-        WRAP_CONTENT);
-    ui.gap(actions, 10);
-    TextView done =
-        ui.button(
-            host.getString(R.string.batch_done),
-            VIOLET,
-            WHITE,
-            v -> {
-              if (draft.isEmpty() || locked) return;
-              selected.clear();
-              for (ImportItem item : all) if (draft.contains(item)) selected.add(item);
-              d.dismiss();
-              paint();
+    void commit() {
+      if (locked) return;
+      if (tag != null) {
+        labels.marked.clear();
+        labels.marked.addAll(draft.labels.marked);
+      }
+      selected.clear();
+      selected.addAll(items);
+      draft.labels = labels;
+      panel.dismiss();
+      paint();
+    }
+
+    void refresh() {
+      Set<Uri> targets = BatchDraft.eligible(items);
+      int n = labels.marked.size();
+      progress.setText(host.getString(R.string.batch_marked, n, targets.size()));
+      none.setEnabled(n > 0);
+      allButton.setEnabled(n < targets.size());
+      panel.done.setEnabled(tag == null || n > 0);
+      panel.done.setAlpha(panel.done.isEnabled() ? 1 : .5f);
+      apply.setText(
+          tag != null
+              ? host.getString(R.string.batch_remove_label)
+              : host.getString(R.string.batch_add_n, n == 0 ? targets.size() : n));
+      apply.setEnabled(!targets.isEmpty());
+      for (int i = 0; i < rail.getChildCount(); i++)
+        if (rail.getChildAt(i) instanceof ImageView pic) Pictures.stop(pic);
+      rail.removeAllViews();
+      int k = 0;
+      for (Uri uri : labels.marked) {
+        if (++k > 3) break;
+        ImageView pic = new ImageView(host);
+        pic.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        pic.setBackground(ui.round(WHITE, 8));
+        pic.setClipToOutline(true);
+        rail.addView(pic, ui.dp(32), ui.dp(32));
+        ui.gap(rail, 4);
+        Pictures.show(pic, null, uri, 120, false);
+      }
+      if (n > 3) rail.addView(ui.text("+" + (n - 3), 12, VIOLET, true));
+      notifyDataSetChanged();
+    }
+
+    void show() {
+      dialog = panel;
+      panel.setOnDismissListener(
+          d -> {
+            for (ImageView v : shown.keySet()) Pictures.stop(v);
+            for (int i = 0; i < rail.getChildCount(); i++)
+              if (rail.getChildAt(i) instanceof ImageView pic) Pictures.stop(pic);
+            if (dialog == panel) dialog = null;
+          });
+      refresh();
+      panel.show();
+    }
+
+    public int getCount() {
+      return items.size();
+    }
+
+    public ImportItem getItem(int i) {
+      return items.get(i);
+    }
+
+    public long getItemId(int i) {
+      return i;
+    }
+
+    public View getView(int i, View old, ViewGroup parent) {
+      Tile tile = old instanceof Tile recycled ? recycled : new Tile();
+      ImportItem item = getItem(i);
+      tile.bind(item, i, 0);
+      tile.paintMark(labels);
+      shown.put(tile.photo, true);
+      if (tag == null && items.size() > 1)
+        tile.cross(
+            i,
+            () -> {
+              int index = items.indexOf(item);
+              if (index < 0 || items.size() <= 1) return;
+              items.remove(index);
+              boolean marked = labels.marked.remove(item.uri);
+              undo.setVisibility(View.VISIBLE);
+              undo.setText(host.getString(R.string.batch_undo_remove, index + 1));
+              undo.setOnClickListener(
+                  v -> {
+                    items.add(index, item);
+                    if (marked) labels.marked.add(item.uri);
+                    undo.setVisibility(View.GONE);
+                    refresh();
+                  });
+              refresh();
             });
-    done.setId(R.id.batch_done);
-    ui.fill(actions, done, WRAP_CONTENT);
-    panel.addView(actions);
-    grid.setOnItemClickListener(
-        (parent, v, index, id) -> {
-          ImportItem item = all.get(index);
-          if (!draft.remove(item)) draft.add(item);
-          title.setText(host.getString(R.string.batch_selected, draft.size()));
-          done.setEnabled(!draft.isEmpty());
-          done.setAlpha(draft.isEmpty() ? .45f : 1f);
-          adapter.notifyDataSetChanged();
-        });
-    d.show();
+      return tile;
+    }
   }
 
   void close() {
+    if (large != null) large.dismiss();
     if (dialog != null) dialog.dismiss();
     for (ImageView v : images) Pictures.stop(v);
   }
@@ -325,7 +490,44 @@ final class ImportGrid {
           corner((top ? Gravity.TOP : Gravity.BOTTOM) | Gravity.START, WRAP_CONTENT, WRAP_CONTENT));
     }
 
+    ImportItem item;
+    TextView check, caption;
+
+    void cross(int position, Runnable action) {
+      TextView x = ui.text("×", 17, WHITE, true);
+      x.setGravity(Gravity.CENTER);
+      x.setBackground(ui.round(0x990e0c22, 16));
+      FrameLayout area = new FrameLayout(host);
+      area.setContentDescription(host.getString(R.string.batch_remove_at, position + 1));
+      area.addView(x, corner(Gravity.TOP | Gravity.END, ui.dp(21), ui.dp(21)));
+      area.setOnClickListener(
+          v -> {
+            if (!locked) action.run();
+          });
+      area.setFocusable(false);
+      addView(area, new LayoutParams(ui.dp(42), ui.dp(42), Gravity.TOP | Gravity.END));
+    }
+
+    void paintMark(BatchDraft.Labels labels) {
+      if (item == null || item.existing != null) return;
+      boolean marked = labels.marked.contains(item.uri);
+      setSelected(marked);
+      var badge = ui.round(marked ? VIOLET : 0x40222039, 12);
+      badge.setStroke(ui.dp(2), marked ? VIOLET : WHITE);
+      check.setBackground(badge);
+      check.setText(marked ? "✓" : "");
+      var edge = ui.round(0x105745cd, 15);
+      edge.setStroke(ui.dp(3), VIOLET);
+      setForeground(marked ? edge : null);
+      String value = labels.forImage(item.uri);
+      caption.setText(value.isEmpty() && item.gif ? "GIF" : value);
+      caption.setVisibility(caption.length() == 0 ? GONE : VISIBLE);
+    }
+
     void bind(ImportItem item, int position, int extra) {
+      this.item = item;
+      setForeground(null);
+      setSelected(false);
       if (getChildCount() > 1) removeViews(1, getChildCount() - 1);
       setContentDescription(host.getString(R.string.batch_at, position + 1));
       if (!item.uri.toString().equals(photo.getTag()))
@@ -337,7 +539,17 @@ final class ImportGrid {
         addView(more, MATCH_PARENT, MATCH_PARENT);
         setContentDescription(host.getString(R.string.batch_more, extra));
       } else {
-        if (item.gif) badge("GIF", false);
+        if (item.existing == null) {
+          check = ui.text("", 13, WHITE, true);
+          check.setGravity(Gravity.CENTER);
+          addView(check, corner(Gravity.TOP | Gravity.START, ui.dp(22), ui.dp(22)));
+          caption = ui.text("", 11, WHITE, true);
+          caption.setSingleLine();
+          caption.setEllipsize(android.text.TextUtils.TruncateAt.END);
+          caption.setBackground(ui.round(0xb5222039, 6));
+          caption.setPadding(ui.dp(5), ui.dp(2), ui.dp(5), ui.dp(2));
+          addView(caption, corner(Gravity.BOTTOM | Gravity.START, WRAP_CONTENT, WRAP_CONTENT));
+        } else if (item.gif) badge("GIF", false);
         if (item.existing != null) {
           badge(host.getString(R.string.batch_badge), true);
           setContentDescription(

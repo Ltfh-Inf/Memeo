@@ -11,8 +11,7 @@ final class BatchWriter {
   private final Pocket app;
   final List<ImportItem> items;
   final Policy policy;
-  final String tags, note;
-  private final Map<Uri, TextScan.Result> descriptions;
+  private final Map<Uri, BatchDraft.Details> details;
   private SaveActivity screen;
   private int next, added, skipped, errors;
   private String pendingDigest;
@@ -23,18 +22,11 @@ final class BatchWriter {
   boolean awaitingRead, awaitingWrite;
 
   BatchWriter(
-      Pocket app,
-      List<ImportItem> selected,
-      Policy policy,
-      String tags,
-      String note,
-      Map<Uri, TextScan.Result> descriptions) {
+      Pocket app, List<ImportItem> selected, Policy policy, Map<Uri, BatchDraft.Details> details) {
     this.app = app;
     this.items = new ArrayList<>(selected);
     this.policy = policy;
-    this.tags = tags;
-    this.note = note;
-    this.descriptions = descriptions;
+    this.details = new HashMap<>(details);
   }
 
   void attach(SaveActivity host) {
@@ -66,7 +58,8 @@ final class BatchWriter {
     long notifyAt = SystemClock.uptimeMillis() + 150;
     while (next < items.size()) {
       ImportItem selection = items.get(next);
-      if (selection.existing != null) {
+      BatchDraft.Details entry = details.get(selection.uri);
+      if (selection.existing != null || entry == null) {
         skipped++;
       } else {
         PhotoImport plan = selection.destination(policy);
@@ -81,11 +74,9 @@ final class BatchWriter {
               if (pendingDigest != null && !pendingDigest.equals(incoming.digest))
                 throw new PhotoImport.Changed();
               pendingDigest = incoming.digest;
-              TextScan.Result result = descriptions.get(selection.uri);
-              if (result != null && result.digest != null && !incoming.digest.equals(result.digest))
+              if (entry.digest() != null && !incoming.digest.equals(entry.digest()))
                 throw new PhotoImport.Changed();
-              String description = note.isEmpty() && result != null ? result.text : note;
-              if (app.catalog.save(incoming, tags, description, plan)) added++;
+              if (app.catalog.save(incoming, entry.tags(), entry.note(), plan)) added++;
               else skipped++;
             }
           }
@@ -111,8 +102,9 @@ final class BatchWriter {
             List<Uri> ids = new ArrayList<>();
             for (int n = next; n < limit; n++) {
               ImportItem item = items.get(n);
-              if (item.existing == null && item.plan.mode == PhotoImport.Mode.MOVE)
-                ids.add(item.plan.item);
+              if (item.existing == null
+                  && details.containsKey(item.uri)
+                  && item.plan.mode == PhotoImport.Mode.MOVE) ids.add(item.plan.item);
             }
             writeThrough = limit - 1;
             deliver(

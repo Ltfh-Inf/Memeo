@@ -14,7 +14,7 @@ import android.widget.*;
 /** Edits one provider locally. Saving never makes a request. */
 public final class ApiActivity extends Screen {
   private EditText address, key, model;
-  private TextView save, test, status, clear, show;
+  private TextView save, test, status, clear, show, restoreBatch;
   private OcrClient running;
   private AlertDialog confirm;
   private boolean busy;
@@ -80,6 +80,19 @@ public final class ApiActivity extends Screen {
     help.setPadding(ui.dp(8), 0, ui.dp(8), 0);
     ui.block(body, help, WRAP_CONTENT);
     ui.gap(body, 10);
+    restoreBatch =
+        ui.button(
+            getString(R.string.batch_restore_prompt),
+            TINT,
+            VIOLET,
+            v -> {
+              pocket.ocr.setAutomaticBatch(false);
+              v.setVisibility(View.GONE);
+              ui.toast(getString(R.string.batch_prompt_restored));
+            });
+    restoreBatch.setId(R.id.batch_restore_prompt);
+    restoreBatch.setVisibility(pocket.ocr.automaticBatch() ? View.VISIBLE : View.GONE);
+    ui.block(body, restoreBatch, WRAP_CONTENT);
     clear = ui.button(getString(R.string.api_clear), 0, 0xffb13033, v -> clearSettings());
     clear.setId(R.id.api_clear);
     clear.setVisibility(pocket.ocr.configured() ? View.VISIBLE : View.GONE);
@@ -131,7 +144,8 @@ public final class ApiActivity extends Screen {
 
   private void setBusy(boolean active) {
     busy = active;
-    for (View v : new View[] {address, key, model, show, save, test, clear}) v.setEnabled(!active);
+    for (View v : new View[] {address, key, model, show, save, test, clear, restoreBatch})
+      v.setEnabled(!active);
     save.setAlpha(active ? .5f : 1);
   }
 

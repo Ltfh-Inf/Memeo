@@ -40,7 +40,7 @@
 
 - **Search with what you remember.** Use spaces between keywords to search tags and descriptions together. In `cat melon`, “cat” can match a tag and “melon” can match the description.
 - **Stay in the conversation.** Tap the floating bubble to see your frequent tags and nine most used memes. Drag a meme straight into the chat.
-- **Organize several memes at once.** Save a set with the same tags and description. When you edit a batch, review only the images that will change.
+- **Organize several memes at once.** Tag all new images or select a group, then review the descriptions individually. When you edit a batch, review only the images that will change.
 - **Use Memeo offline.** Organize, search and drag images on your device. Memeo never reads your chats or requires an accessibility service.
 
 ## Quick start
@@ -158,7 +158,7 @@ Thank you for every star ⭐, every suggestion and every cup of coffee ☕.
 
 Memeo does not supply memes. You decide which images to import and whom to share them with. You are responsible for how you use them. Respect copyright, privacy, image rights and the rules of the receiving platform.
 
-Text recognition runs offline by default. To use a vision model compatible with OpenAI Chat Completions, select **Settings → Image text recognition → Online**, then open **AI service**. Online recognition sends new images to your provider and may incur fees. Memeo asks before sending a batch.
+Text recognition runs offline by default. To use a vision model compatible with OpenAI Chat Completions, select **Settings → Image text recognition → Online**, then open **AI service**. Online recognition sends new images to your provider and may incur fees. Memeo asks before sending a batch by default. You can restore the prompt in AI service settings.
 
 See **Settings → Disclaimer** for the full notice. Starting with 0.2.49, Memeo checks GitHub for updates when you open the home screen, at most once a day. You can turn this off in Settings. Downloads start only when you request them. The illustrations use sample memes and a fictional group chat.
 

@@ -16,7 +16,7 @@ final class TextScan {
 
   static final class Result {
     final String digest;
-    String text;
+    final String text;
 
     Result(String digest, String text) {
       this.digest = digest;
@@ -72,6 +72,8 @@ final class TextScan {
   private Runnable listener;
   private Uri current;
   private boolean unavailable;
+  private boolean manual;
+  private String expectedDigest;
 
   TextScan(Pocket app) {
     this.app = app;
@@ -95,6 +97,22 @@ final class TextScan {
     return provider != null && !fallback;
   }
 
+  boolean sameOnlineService() {
+    return provider != null
+        && app.ocr.online()
+        && provider.equals(app.ocr.address())
+        && model.equals(app.ocr.model());
+  }
+
+  // A user-requested retry runs on a fresh scanner and never consumes or replaces the batch queue.
+  void retry(Uri uri, String digest, boolean allowOnline, Runnable changed) {
+    manual = true;
+    expectedDigest = digest;
+    choose(allowOnline);
+    listener = changed;
+    start(uri, null);
+  }
+
   boolean fellBack() {
     return fallback;
   }
@@ -111,7 +129,7 @@ final class TextScan {
     start(Uri.EMPTY, image);
   }
 
-  // Called on the main thread whenever selection, shared description or import mode changes.
+  // Refresh only the queue. Never resubmit a completed or in-flight photo.
   void select(List<ImportItem> items, Runnable changed) {
     if (!decided) choose(false);
     listener = changed;
@@ -175,6 +193,8 @@ final class TextScan {
             if (single != null) result = read(single);
             else
               try (Incoming file = Incoming.open(app, uri)) {
+                if (expectedDigest != null && !expectedDigest.equals(file.digest))
+                  throw new java.io.IOException();
                 result = read(file);
               }
           } catch (InterruptedException interrupted) {
@@ -211,12 +231,14 @@ final class TextScan {
     if (request != null) {
       try {
         byte[] jpeg = OcrClient.image(app, image.file);
-        if (app.ocr.online() && provider.equals(app.ocr.address()) && model.equals(app.ocr.model()))
+        if (sameOnlineService())
           return new Result(
               image.digest, request.recognize(provider, model, "", "image/jpeg", jpeg));
       } catch (Exception failure) {
+        if (manual) throw failure;
         // Do not retry a potentially billable request. Use the local model for the remainder.
       }
+      if (manual) throw new java.io.IOException();
       fallback = true;
       // Notify the currently attached editor before the offline model starts its work.
       app.main.post(

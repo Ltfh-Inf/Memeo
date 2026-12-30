@@ -14,7 +14,7 @@
     <string name="api_success">テスト画像の読み取りに成功しました</string>
     <string name="api_bad_test">接続できましたがテスト画像の認識に失敗しました。画像対応モデルか確認してください。</string>
     <string name="api_protocol">OpenAI Chat Completions 互換の画像対応モデルを使用してください。テストでは自動生成した数字の画像を 1 枚送信します。料金が発生する場合があります。</string>
-    <string name="api_privacy">オンラインでは追加時に画像がこのサービスへ送信され、料金が発生する場合があります。アニメーションは最初のフレームのみを送信し、一括送信前には確認します。信頼できるサービスを選んでください。キーは端末内で暗号化して保存します。</string>
+    <string name="api_privacy">オンラインでは追加時に画像がこのサービスへ送信され、料金が発生する場合があります。アニメーションは最初のフレームのみを送信します。初期設定では一括送信前に確認します。確認は「AI サービス設定」で再開できます。信頼できるサービスを選んでください。キーは端末内で暗号化して保存します。</string>
     <string name="api_clear">設定を消去</string>
     <string name="api_clear_notice">アドレス、キー、モデル名を消去しますか？再設定するまでオフラインで認識します。</string>
     <string name="api_invalid_url">認証情報、クエリ、フラグメントを含まない HTTPS URL を入力してください。</string>

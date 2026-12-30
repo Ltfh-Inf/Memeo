@@ -89,4 +89,26 @@
     <item type="id" name="ocr_results" />
     <item type="id" name="ocr_results_list" />
     <item type="id" name="ocr_edit" />
+    <item type="id" name="batch_restore_prompt" />
+    <item type="id" name="batch_group_input" />
+    <item type="id" name="batch_mark_all" />
+    <item type="id" name="batch_unmark" />
+    <item type="id" name="batch_group_add" />
+    <item type="id" name="batch_auto" />
+    <item type="id" name="batch_mode" />
+    <item type="id" name="batch_add" />
+    <item type="id" name="batch_fill_tags" />
+    <item type="id" name="batch_filter_all" />
+    <item type="id" name="batch_filter_empty" />
+    <item type="id" name="batch_filter_edited" />
+    <item type="id" name="batch_reset_text" />
+    <item type="id" name="batch_prev" />
+    <item type="id" name="batch_next" />
+    <item type="id" name="ocr_retry" />
+    <item type="id" name="ocr_retry_spinner" />
+    <item type="id" name="ocr_retry_status" />
+    <item type="id" name="ocr_undo" />
+    <item type="id" name="ocr_candidate" />
+    <item type="id" name="ocr_keep" />
+    <item type="id" name="ocr_apply" />
 </resources>

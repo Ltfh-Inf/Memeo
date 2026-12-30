@@ -44,6 +44,28 @@ public class OnlineOcrTest {
   }
 
   @Test
+  public void batchConsentIsScopedToTheConfiguration() throws Exception {
+    app.ocr.save(SERVICE, "vision", KEY);
+    app.ocr.setMode(OcrSettings.Mode.ONLINE);
+    assertFalse(app.ocr.automaticBatch());
+    app.ocr.setAutomaticBatch(true);
+    app.ocr.save(SERVICE, "vision", "");
+    assertTrue(testSettings(app).automaticBatch());
+    app.ocr.save(SERVICE, "different", "");
+    assertFalse(app.ocr.automaticBatch());
+    app.ocr.setAutomaticBatch(true);
+    app.ocr.save(SERVICE, "different", "new-test-key");
+    assertFalse(app.ocr.automaticBatch());
+    app.ocr.setAutomaticBatch(true);
+    app.ocr.save("https://other.example", "different", KEY);
+    assertFalse(app.ocr.automaticBatch());
+    app.ocr.setAutomaticBatch(true);
+    app.ocr.clear();
+    app.ocr.save(SERVICE, "vision", KEY);
+    assertFalse(app.ocr.automaticBatch());
+  }
+
+  @Test
   public void legacyPreferenceAndSecretsStayLocal() throws Exception {
     var prefs = app.getSharedPreferences("photo_import", Context.MODE_PRIVATE);
     assertEquals(OcrSettings.Mode.OFFLINE, app.ocr.mode());

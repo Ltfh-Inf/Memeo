@@ -1151,7 +1151,7 @@ public class PocketTest {
   }
 
   @Test
-  public void ocrBatchPerImageReviewSkipAndRequiredSharedInput() throws Exception {
+  public void ocrBatchCorrectedTextSurvivesRotationAndMissingImagesAreFlagged() throws Exception {
     Sticker kept = registerExisting("不变");
     Uri first = localPhoto("DCIM/A/"),
         second = localPhoto("DCIM/B/"),
@@ -1171,11 +1171,13 @@ public class PocketTest {
       View review = a.findViewById(R.id.ocr_results);
       waitFor(() -> review.isShown() && review.getWidth() > 0);
       assertEquals(3, reads.get());
-      assertEquals("", ((EditText) a.findViewById(R.id.sticker_description)).getText().toString());
+      assertNull(a.findViewById(R.id.sticker_description));
       save.performClick();
-      assertEquals(
-          a.getString(R.string.enter_details),
-          org.robolectric.shadows.ShadowToast.getTextOfLatestToast());
+      AlertDialog warning = ShadowAlertDialog.getLatestAlertDialog();
+      assertTrue(warning.isShowing());
+      assertEquals("仅保存 2 张", warning.getButton(AlertDialog.BUTTON_NEUTRAL).getText().toString());
+      warning.getButton(AlertDialog.BUTTON_NEGATIVE).performClick();
+      waitFor(() -> !warning.isShowing());
       assertEquals(1, db.list().size());
       ((EditText) a.findViewById(R.id.sticker_tags)).setText("测试");
       screenshot(a.findViewById(android.R.id.content), "ocr-batch");
@@ -1185,10 +1187,20 @@ public class PocketTest {
       waitFor(() -> list.getChildCount() == 3);
       screenshot(dialog.getWindow().getDecorView(), "ocr-review");
       list.performItemClick(list.getChildAt(0), 0, 0);
-      AlertDialog edit = ShadowAlertDialog.getLatestAlertDialog();
+      Dialog edit = ShadowDialog.getLatestDialog();
       ((EditText) edit.findViewById(R.id.ocr_edit)).setText("小猫吃瓜🍉！");
-      edit.getButton(DialogInterface.BUTTON_POSITIVE).performClick();
+      edit.findViewById(R.id.batch_next).performClick();
+      assertEquals("", ((EditText) edit.findViewById(R.id.ocr_edit)).getText().toString());
+      edit.findViewById(R.id.batch_prev).performClick();
+      waitFor(() -> edit.findViewById(R.id.ocr_edit).getWidth() > 0);
+      screenshot(edit.getWindow().getDecorView(), "batch-edit-description");
+      assertEquals("小猫吃瓜🍉！", ((EditText) edit.findViewById(R.id.ocr_edit)).getText().toString());
+      edit.findViewById(R.id.batch_done).performClick();
       waitFor(() -> !edit.isShowing());
+      dialog.findViewById(R.id.batch_filter_edited).performClick();
+      assertEquals(1, list.getCount());
+      dialog.findViewById(R.id.batch_filter_empty).performClick();
+      assertEquals(1, list.getCount());
       dialog.dismiss();
       c.recreate();
       SaveActivity restored = c.get();
@@ -1207,27 +1219,43 @@ public class PocketTest {
   }
 
   @Test
-  public void ocrBatchHandwrittenDescriptionAndLocalSwitchTakePrecedence() throws Exception {
-    List<Uri> images = Arrays.asList(localPhoto("DCIM/A/"), localPhoto("DCIM/B/"));
-    app.newTextReader = () -> file -> "识别出的文字";
-    for (int n = 0; n < 3; n++) {
-      try (var c = openBatch(images, "com.tencent.mobileqq")) {
+  public void ocrBatchSavesWithOnlyRecognizedTextOrManualTextEvenWhenDisabled() throws Exception {
+    app.newTextReader = () -> file -> "识别文字～";
+    for (int n = 0; n < 2; n++) {
+      try (var c =
+          openBatch(
+              Arrays.asList(localPhoto("DCIM/A/"), localPhoto("DCIM/B/")),
+              "com.tencent.mobileqq")) {
         SaveActivity a = c.get();
         waitFor(() -> a.findViewById(R.id.ocr_results).isShown());
-        Switch toggle = a.findViewById(R.id.ocr_batch);
-        if (n != 0) fillPhoto(a);
-        if (n == 2) toggle.performClick();
-        else ((EditText) a.findViewById(R.id.sticker_description)).setText("共用");
-        assertFalse(a.findViewById(R.id.ocr_results).isShown());
+        if (n == 1) {
+          a.findViewById(R.id.ocr_batch).performClick();
+          a.findViewById(R.id.ocr_results).performClick();
+          Dialog list = ShadowDialog.getLatestDialog();
+          ListView rows = list.findViewById(R.id.ocr_results_list);
+          waitFor(() -> rows.getChildCount() == 2);
+          rows.performItemClick(rows.getChildAt(0), 0, 0);
+          Dialog edit = ShadowDialog.getLatestDialog();
+          EditText field = edit.findViewById(R.id.ocr_edit);
+          assertEquals(0, field.length());
+          field.setText("第一张！");
+          edit.findViewById(R.id.batch_next).performClick();
+          field.setText("第二张！");
+          edit.dismiss();
+          list.dismiss();
+          waitFor(() -> !list.isShowing());
+          a.findViewById(R.id.ocr_batch).performClick();
+          waitFor(() -> a.findViewById(R.id.ocr_results).isShown());
+        }
         a.findViewById(R.id.import_save).performClick();
         waitFor(a::isFinishing);
-        assertEquals(OcrSettings.Mode.OFFLINE, app.ocr.mode());
       }
     }
-    assertEquals(6, db.list().size());
-    assertEquals(4, Tags.filter(db.list(), "共用").size());
-    assertEquals(2, Tags.filter(db.list(), "共用 猫猫").size());
-    assertEquals(0, Tags.filter(db.list(), "识别").size());
+    assertEquals(4, db.list().size());
+    assertTrue(db.list().stream().allMatch(s -> s.tags.isEmpty()));
+    assertEquals(2, Tags.filter(db.list(), "识别文字").size());
+    assertEquals(2, Tags.filter(db.list(), "张！").size());
+    assertEquals(OcrSettings.Mode.OFFLINE, app.ocr.mode());
   }
 
   @Test
@@ -1302,7 +1330,12 @@ public class PocketTest {
     assertEquals("取消", ((TextView) dialog.findViewById(R.id.import_cancel)).getText().toString());
     assertNotNull(find(dialog.findViewById(android.R.id.content), CheckBox.class, "记住本次选择"));
     assertFalse(a.findViewById(R.id.sticker_tags).isEnabled());
-    assertFalse(a.findViewById(R.id.sticker_description).isEnabled());
+    if (a.findViewById(R.id.batch_preview) == null)
+      assertFalse(a.findViewById(R.id.sticker_description).isEnabled());
+    else {
+      assertNull(a.findViewById(R.id.sticker_description));
+      assertFalse(a.findViewById(R.id.ocr_batch).isEnabled());
+    }
     assertFalse(a.findViewById(R.id.import_save).isEnabled());
     assertNull(Shadows.shadowOf(a).getLastRequestedPermission());
     assertNull(Shadows.shadowOf(a).getLastIntentSenderRequest());
@@ -2090,7 +2123,8 @@ public class PocketTest {
   }
 
   @Test
-  public void importMixedBatchAppliesSharedFieldsAndSkipsRegisteredFiles() throws Exception {
+  public void importMixedBatchAppliesTagsAndSkipsRegisteredFiles() throws Exception {
+    app.newTextReader = () -> file -> "单独识别";
     List<Uri> uris = new ArrayList<>();
     for (int i = 0; i < 3; i++) uris.add(registerExisting("已有" + i).uri);
     for (int i = 0; i < 17; i++) uris.add(localPhoto("DCIM/Camera/"));
@@ -2107,7 +2141,7 @@ public class PocketTest {
               .toString()
               .contains("20 张图片，其中 3 张已收录"));
       assertNotNull(find(a.findViewById(R.id.batch_preview), TextView.class, "+15"));
-      ((EditText) a.findViewById(R.id.sticker_description)).setText("整批共用");
+      assertNull(a.findViewById(R.id.sticker_description));
       save.performClick();
       save.performClick();
       waitFor(a::isFinishing);
@@ -2125,7 +2159,7 @@ public class PocketTest {
         assertEquals(1, entry.uses);
       } else {
         assertEquals("猫猫 开心", entry.tags);
-        assertEquals("整批共用", entry.description);
+        assertEquals("单独识别", entry.description);
         assertEquals(0, entry.uses);
       }
     }
@@ -2144,7 +2178,8 @@ public class PocketTest {
       Dialog review = ShadowDialog.getLatestDialog();
       GridView grid = review.findViewById(R.id.batch_all);
       waitFor(() -> grid.getChildCount() > 1);
-      grid.performItemClick(grid.getChildAt(0), 0, 0);
+      ViewGroup tile = (ViewGroup) grid.getChildAt(0);
+      tile.getChildAt(tile.getChildCount() - 1).performClick();
       review.findViewById(R.id.batch_done).performClick();
       assertTrue(
           ((TextView) a.findViewById(R.id.batch_count)).getText().toString().contains("7 张"));
@@ -2225,6 +2260,7 @@ public class PocketTest {
 
   @Test
   public void importBatchBadInputDoesNotAbortOtherFiles() throws Exception {
+    app.newTextReader = () -> file -> "一起导入";
     Uri first = localPhoto("Pictures/A/"),
         bad = localPhoto("Pictures/A/"),
         last = localPhoto("Pictures/A/");
@@ -2232,19 +2268,20 @@ public class PocketTest {
     try (var c = openBatch(Arrays.asList(first, bad, last), "com.tencent.mobileqq")) {
       SaveActivity a = c.get();
       TextView save = fillPhoto(a);
-      ((EditText) a.findViewById(R.id.sticker_tags)).setText("");
-      ((EditText) a.findViewById(R.id.sticker_description)).setText("一起导入");
+      ((EditText) a.findViewById(R.id.sticker_tags)).setText("备用");
       save.performClick();
       waitFor(a::isFinishing);
       assertEquals(
           "已新增 2 张，跳过 0 张，失败 1 张", org.robolectric.shadows.ShadowToast.getTextOfLatestToast());
     }
     assertEquals(2, db.list().size());
-    assertTrue(db.list().stream().allMatch(s -> "一起导入".equals(s.description) && s.tags.isEmpty()));
+    assertTrue(
+        db.list().stream().allMatch(s -> "一起导入".equals(s.description) && "备用".equals(s.tags)));
   }
 
   @Test
   public void importBatchActualStickersPreviewAndSelection() throws Exception {
+    app.newTextReader = () -> file -> "聊天时用的可爱反应";
     File dir = testPhotos();
     File labels =
         new File(System.getenv().getOrDefault("MEMEO_TEST_LABELS", "../本地资料/测试素材/pocket.json"));
@@ -2282,7 +2319,7 @@ public class PocketTest {
       fillPhoto(a);
       EditText tags = a.findViewById(R.id.sticker_tags);
       tags.setText("可爱 日常");
-      ((EditText) a.findViewById(R.id.sticker_description)).setText("聊天时用的可爱反应");
+      a.findViewById(R.id.batch_add).performClick();
       View root = a.findViewById(android.R.id.content);
       LinearLayout preview = a.findViewById(R.id.batch_preview);
       waitFor(
@@ -4867,6 +4904,528 @@ public class PocketTest {
             "vision-mini",
             ((EditText) api.get().findViewById(R.id.api_model)).getText().toString());
       }
+    }
+  }
+
+  @Test
+  public void importBatchTagsAreIndependentOfInclusionAndEditableAfterRotation() throws Exception {
+    List<Uri> photos = new ArrayList<>();
+    for (int i = 0; i < 8; i++) photos.add(localPhoto("DCIM/Import/"));
+    app.newTextReader = () -> file -> "新图";
+    try (var c = openBatch(photos, "com.tencent.mobileqq")) {
+      SaveActivity a = c.get();
+      fillPhoto(a);
+      a.findViewById(R.id.batch_add).performClick();
+      LinearLayout top = a.findViewById(R.id.batch_preview);
+      ((LinearLayout) top.getChildAt(0)).getChildAt(0).performClick();
+      a.findViewById(R.id.batch_count).performClick();
+      Dialog album = ShadowDialog.getLatestDialog();
+      GridView cells = album.findViewById(R.id.batch_all);
+      waitFor(() -> cells.getChildCount() >= 2);
+      cells.performItemClick(cells.getChildAt(1), 1, 1);
+      album.findViewById(R.id.batch_group_add).performClick();
+      AlertDialog tag = ShadowAlertDialog.getLatestAlertDialog();
+      ((EditText) tag.findViewById(R.id.batch_group_input)).setText("分组");
+      tag.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+      waitFor(() -> !tag.isShowing());
+      album.findViewById(R.id.batch_done).performClick();
+      waitFor(() -> !album.isShowing());
+      c.recreate();
+      SaveActivity b = c.get();
+      waitFor(() -> b.findViewById(R.id.ocr_results).isShown());
+      TextView chip = find(b.findViewById(android.R.id.content), TextView.class, "分组 · 2 张");
+      assertNotNull(chip);
+      chip.performClick();
+      Dialog change = ShadowDialog.getLatestDialog();
+      GridView second = change.findViewById(R.id.batch_all);
+      waitFor(() -> second.getChildCount() >= 3);
+      second.performItemClick(second.getChildAt(2), 2, 2);
+      change.findViewById(R.id.batch_done).performClick();
+      waitFor(() -> !change.isShowing());
+      b.findViewById(R.id.import_save).performClick();
+      waitFor(b::isFinishing);
+      assertEquals(8, db.list().size());
+      assertEquals(8, Tags.filter(db.list(), "猫猫 开心 新图").size());
+      assertEquals(3, Tags.filter(db.list(), "分组").size());
+    }
+  }
+
+  @Test
+  public void importBatchFillOnlyTheMissingImagesThenSaveAll() throws Exception {
+    var read = new java.util.concurrent.atomic.AtomicInteger();
+    app.newTextReader = () -> file -> read.incrementAndGet() == 2 ? "" : "已有文字";
+    try (var c =
+        openBatch(
+            Arrays.asList(localPhoto("DCIM/A/"), localPhoto("DCIM/B/"), localPhoto("DCIM/C/")),
+            "com.tencent.mobileqq")) {
+      SaveActivity a = c.get();
+      waitFor(() -> a.findViewById(R.id.ocr_results).isShown());
+      a.findViewById(R.id.import_save).performClick();
+      AlertDialog prompt = ShadowAlertDialog.getLatestAlertDialog();
+      prompt.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+      waitFor(() -> !prompt.isShowing());
+      Dialog missing = ShadowDialog.getLatestDialog();
+      assertEquals(1, ((ListView) missing.findViewById(R.id.ocr_results_list)).getCount());
+      missing.findViewById(R.id.batch_fill_tags).performClick();
+      AlertDialog tags = ShadowAlertDialog.getLatestAlertDialog();
+      ((EditText) tags.findViewById(R.id.batch_group_input)).setText("补充");
+      tags.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+      waitFor(() -> !tags.isShowing() && !missing.isShowing());
+      assertTrue(db.list().isEmpty());
+      a.findViewById(R.id.import_save).performClick();
+      waitFor(a::isFinishing);
+      assertEquals(3, db.list().size());
+      assertEquals(2, Tags.filter(db.list(), "已有文字").size());
+      assertEquals(1, Tags.filter(db.list(), "补充").size());
+      assertEquals(3, read.get());
+    }
+  }
+
+  @Test
+  public void importBatchPartialConsentNeverRequestsOrMovesUntaggedOriginals() throws Exception {
+    Uri first = localPhoto("DCIM/A/"), second = localPhoto("DCIM/B/");
+    PhotoImport.setGalleryDefault(app, Policy.MOVE);
+    album.denyMove = album.enableWritePrompt = true;
+    app.ocr.setMode(OcrSettings.Mode.OFF);
+    try (var c = openBatch(Arrays.asList(first, second), app.getPackageName())) {
+      SaveActivity a = c.get();
+      waitFor(() -> a.findViewById(R.id.import_save).isEnabled());
+      a.findViewById(R.id.import_save).performClick();
+      AlertDialog empty = ShadowAlertDialog.getLatestAlertDialog();
+      assertFalse(empty.getButton(AlertDialog.BUTTON_NEUTRAL).isShown());
+      empty.getButton(AlertDialog.BUTTON_NEGATIVE).performClick();
+      waitFor(() -> !empty.isShowing());
+      LinearLayout preview = a.findViewById(R.id.batch_preview);
+      ((LinearLayout) preview.getChildAt(0)).getChildAt(2).performClick();
+      fillPhoto(a).performClick();
+      AlertDialog partial = ShadowAlertDialog.getLatestAlertDialog();
+      assertEquals("仅保存 1 张", partial.getButton(AlertDialog.BUTTON_NEUTRAL).getText().toString());
+      partial.getButton(AlertDialog.BUTTON_NEUTRAL).performClick();
+      waitFor(() -> Shadows.shadowOf(a).getLastIntentSenderRequest() != null);
+      assertEquals(1, album.requestedItems.getItemCount());
+      assertEquals(second, album.requestedItems.getItemAt(0).getUri());
+      album.denyMove = false;
+      a.onActivityResult(
+          Shadows.shadowOf(a).getLastIntentSenderRequest().requestCode, Activity.RESULT_OK, null);
+      waitFor(a::isFinishing);
+      assertEquals(1, db.list().size());
+      assertEquals(1, album.moves);
+      assertEquals("DCIM/A/", album.rows.get(1L).getAsString("relative_path"));
+    }
+  }
+
+  @Test
+  @Config(qualifiers = "zh-rCN-w320dp-h568dp-xhdpi")
+  public void ocrBatchConsentRequiresPositiveButtonAndCanBeRestored() throws Exception {
+    configureOnline();
+    var calls = new java.util.concurrent.atomic.AtomicInteger();
+    app.newOcrClient =
+        () ->
+            new OcrClient(app) {
+              @Override
+              String recognize(String url, String model, String key, String mime, byte[] data) {
+                calls.incrementAndGet();
+                return "在线";
+              }
+            };
+    var photos = Arrays.asList(localPhoto("DCIM/A/"), localPhoto("DCIM/B/"));
+    for (int n = 0; n < 4; n++) {
+      try (var c = openBatch(photos, "com.tencent.mobileqq")) {
+        SaveActivity a = c.get();
+        if (n < 3) {
+          waitFor(
+              () ->
+                  ShadowAlertDialog.getLatestAlertDialog() != null
+                      && ShadowAlertDialog.getLatestAlertDialog().isShowing());
+          AlertDialog cost = ShadowAlertDialog.getLatestAlertDialog();
+          assertEquals(0, calls.get());
+          CheckBox auto = cost.findViewById(R.id.batch_auto);
+          assertNotNull(auto);
+          assertFalse(auto.isChecked());
+          auto.performClick();
+          if (n == 2) {
+            waitFor(() -> auto.getHeight() > 0);
+            screenshot(cost.getWindow().getDecorView(), "batch-online-confirm");
+          }
+          if (n == 0) cost.cancel();
+          else
+            cost.getButton(n == 1 ? AlertDialog.BUTTON_NEGATIVE : AlertDialog.BUTTON_POSITIVE)
+                .performClick();
+          waitFor(() -> !cost.isShowing());
+        }
+        waitFor(() -> a.findViewById(R.id.ocr_results).isShown());
+        assertEquals(n >= 2, app.ocr.automaticBatch());
+        assertEquals(n >= 2 ? (n - 1) * 2 : 0, calls.get());
+      }
+    }
+    try (var api = Robolectric.buildActivity(ApiActivity.class).setup().visible()) {
+      View restore = api.get().findViewById(R.id.batch_restore_prompt);
+      assertTrue(restore.isShown());
+      restore.performClick();
+      assertFalse(app.ocr.automaticBatch());
+    }
+  }
+
+  @Test
+  public void ocrBatchSwitchingModesDoesNotResubmitAndKeepsManualEdits() throws Exception {
+    configureOnline();
+    app.ocr.setAutomaticBatch(true);
+    var calls = new java.util.concurrent.atomic.AtomicInteger();
+    app.newOcrClient =
+        () ->
+            new OcrClient(app) {
+              @Override
+              String recognize(String url, String model, String key, String mime, byte[] data) {
+                calls.incrementAndGet();
+                return "在线";
+              }
+            };
+    app.newTextReader = () -> file -> "离线";
+    try (var c =
+        openBatch(
+            Arrays.asList(localPhoto("DCIM/A/"), localPhoto("DCIM/B/")), "com.tencent.mobileqq")) {
+      SaveActivity a = c.get();
+      waitFor(() -> a.findViewById(R.id.ocr_results).isShown());
+      assertEquals(2, calls.get());
+      a.findViewById(R.id.ocr_results).performClick();
+      Dialog list = ShadowDialog.getLatestDialog();
+      ListView rows = list.findViewById(R.id.ocr_results_list);
+      waitFor(() -> rows.getChildCount() == 2);
+      rows.performItemClick(rows.getChildAt(0), 0, 0);
+      Dialog edit = ShadowDialog.getLatestDialog();
+      EditText note = edit.findViewById(R.id.ocr_edit);
+      note.setText("纠正");
+      edit.findViewById(R.id.batch_reset_text).performClick();
+      assertEquals("在线", note.getText().toString());
+      note.setText("手动！");
+      edit.dismiss();
+      list.dismiss();
+      waitFor(() -> !list.isShowing());
+      for (int i : new int[] {0, 1}) {
+        a.findViewById(R.id.batch_mode).performClick();
+        AlertDialog picker = ShadowAlertDialog.getLatestAlertDialog();
+        ListView choices = picker.getListView();
+        choices.performItemClick(choices.getChildAt(i), i, i);
+        waitFor(() -> !picker.isShowing() && a.findViewById(R.id.ocr_results).isShown());
+      }
+      a.findViewById(R.id.import_save).performClick();
+      waitFor(a::isFinishing);
+      assertEquals(2, calls.get());
+      assertEquals(1, Tags.filter(db.list(), "手动！").size());
+      assertEquals(1, Tags.filter(db.list(), "在线").size());
+    }
+  }
+
+  @Test
+  public void importBatchSaveDuringRecognitionWithNoTagsCanReturnToFillMissing() throws Exception {
+    var gate = new java.util.concurrent.CountDownLatch(1);
+    var calls = new java.util.concurrent.atomic.AtomicInteger();
+    app.newTextReader =
+        () ->
+            file -> {
+              gate.await(6, TimeUnit.SECONDS);
+              return calls.incrementAndGet() == 2 ? "" : "成功";
+            };
+    try (var c =
+        openBatch(
+            Arrays.asList(localPhoto("DCIM/A/"), localPhoto("DCIM/B/")), "com.tencent.mobileqq")) {
+      SaveActivity a = c.get();
+      waitFor(() -> a.findViewById(R.id.ocr_spinner).isShown());
+      a.findViewById(R.id.import_save).performClick();
+      assertFalse(a.findViewById(R.id.import_save).isEnabled());
+      gate.countDown();
+      waitFor(
+          () ->
+              ShadowAlertDialog.getLatestAlertDialog() != null
+                  && ShadowAlertDialog.getLatestAlertDialog().isShowing());
+      AlertDialog prompt = ShadowAlertDialog.getLatestAlertDialog();
+      assertEquals("仅保存 1 张", prompt.getButton(AlertDialog.BUTTON_NEUTRAL).getText().toString());
+      prompt.getButton(AlertDialog.BUTTON_NEGATIVE).performClick();
+      waitFor(() -> !prompt.isShowing());
+      assertTrue(a.findViewById(R.id.batch_count).isEnabled());
+      assertTrue(db.list().isEmpty());
+      fillPhoto(a).performClick();
+      waitFor(a::isFinishing);
+      assertEquals(2, db.list().size());
+      assertEquals(2, calls.get());
+    } finally {
+      gate.countDown();
+    }
+  }
+
+  private org.robolectric.android.controller.ActivityController<SaveActivity> editSaved(
+      Sticker item) throws Exception {
+    var c =
+        Robolectric.buildActivity(SaveActivity.class, SaveActivity.editIntent(app, item))
+            .setup()
+            .visible();
+    waitFor(() -> c.get().findViewById(R.id.import_save).isEnabled());
+    return c;
+  }
+
+  @Test
+  public void retrySavedOnlyReplacesTheDraftAfterConfirmationAndCanUndoAcrossRotation()
+      throws Exception {
+    Sticker item = registerExisting("大肥鱼 可爱 鲸鱼");
+    app.ocr.setMode(OcrSettings.Mode.OFF);
+    var calls = new java.util.concurrent.atomic.AtomicInteger();
+    var gate = new java.util.concurrent.CountDownLatch(1);
+    app.newTextReader =
+        () ->
+            file -> {
+              calls.incrementAndGet();
+              gate.await(7, TimeUnit.SECONDS);
+              return "一鸣鲸人！～";
+            };
+    app.newOcrClient =
+        () -> {
+          throw new AssertionError("Offline only");
+        };
+    try (var c = editSaved(item)) {
+      SaveActivity a = c.get();
+      assertEquals(0, calls.get());
+      EditText note = a.findViewById(R.id.sticker_description);
+      note.setText("一鸣惊人");
+      View retry = a.findViewById(R.id.ocr_retry);
+      waitFor(() -> retry.getWidth() > 0);
+      screenshot(a.findViewById(android.R.id.content), "retry-saved");
+      retry.performClick();
+      waitFor(() -> calls.get() == 1 && a.findViewById(R.id.ocr_retry_spinner).isShown());
+      note.setText("我刚输入的文字！");
+      gate.countDown();
+      waitFor(() -> a.findViewById(R.id.ocr_candidate).isShown());
+      assertEquals("我刚输入的文字！", note.getText().toString());
+      assertEquals("一鸣鲸人", ((TextView) a.findViewById(R.id.ocr_candidate)).getText().toString());
+      Shadows.shadowOf(Looper.getMainLooper()).idleFor(350, TimeUnit.MILLISECONDS);
+      screenshot(a.findViewById(android.R.id.content), "retry-compare");
+      a.findViewById(R.id.ocr_apply).performClick();
+      assertEquals("一鸣鲸人", note.getText().toString());
+      assertEquals("保留描述", db.list().get(0).description);
+      c.recreate();
+      SaveActivity b = c.get();
+      waitFor(() -> b.findViewById(R.id.import_save).isEnabled());
+      EditText restored = b.findViewById(R.id.sticker_description);
+      assertEquals("一鸣鲸人", restored.getText().toString());
+      assertTrue(b.findViewById(R.id.ocr_undo).isShown());
+      b.findViewById(R.id.ocr_undo).performClick();
+      assertEquals("我刚输入的文字！", restored.getText().toString());
+      b.findViewById(R.id.ocr_retry).performClick();
+      waitFor(() -> b.findViewById(R.id.ocr_apply).isShown());
+      b.findViewById(R.id.ocr_apply).performClick();
+      b.findViewById(R.id.import_save).performClick();
+      waitFor(b::isFinishing);
+      assertEquals(2, calls.get());
+    } finally {
+      gate.countDown();
+    }
+    Sticker saved = db.byUsage().get(0);
+    assertEquals("一鸣鲸人", saved.description);
+    assertEquals(item.tags, saved.tags);
+    assertEquals(item.uri, saved.uri);
+    assertEquals(item.digest, saved.digest);
+    assertEquals(1, saved.uses);
+  }
+
+  @Test
+  @Config(qualifiers = "zh-rCN-w320dp-h568dp-xhdpi")
+  public void retrySavedOnlyOneOnlineCallPerClickAndNoReplacementOnErrorOrKeep() throws Exception {
+    configureOnline();
+    Sticker item = registerExisting("原标签");
+    var calls = new java.util.concurrent.atomic.AtomicInteger();
+    app.newOcrClient =
+        () ->
+            new OcrClient(app) {
+              @Override
+              String recognize(String url, String model, String key, String mime, byte[] frame)
+                  throws IOException {
+                assertEquals(OnlineOcrTest.SERVICE, url);
+                assertEquals("vision", model);
+                assertEquals("image/jpeg", mime);
+                return switch (calls.incrementAndGet()) {
+                  case 1 -> "保留描述。";
+                  case 2 -> "？！❤️";
+                  case 3 -> throw new IOException();
+                  default -> "新描述";
+                };
+              }
+            };
+    app.newTextReader =
+        () -> {
+          throw new AssertionError("No second attempt");
+        };
+    try (var c = editSaved(item)) {
+      SaveActivity a = c.get();
+      View button = a.findViewById(R.id.ocr_retry);
+      TextView status = a.findViewById(R.id.ocr_retry_status);
+      assertEquals(0, calls.get());
+      assertEquals(a.getString(R.string.ocr_retry_online), status.getText().toString());
+      EditText note = a.findViewById(R.id.sticker_description);
+      for (int code :
+          new int[] {
+            R.string.ocr_retry_same, R.string.ocr_retry_empty, R.string.ocr_retry_failed
+          }) {
+        button.performClick();
+        waitFor(() -> a.getString(code).contentEquals(status.getText()));
+        assertFalse(a.findViewById(R.id.ocr_apply).isShown());
+        assertEquals("保留描述", note.getText().toString());
+      }
+      button.performClick();
+      waitFor(() -> a.findViewById(R.id.ocr_keep).isShown());
+      note.setText("新描述");
+      note.setText("保留描述");
+      assertFalse(a.findViewById(R.id.ocr_apply).isShown());
+      button.performClick();
+      waitFor(() -> a.findViewById(R.id.ocr_keep).isShown());
+      a.findViewById(R.id.ocr_keep).performClick();
+      assertEquals("保留描述", note.getText().toString());
+      button.performClick();
+      waitFor(() -> a.findViewById(R.id.ocr_apply).isShown());
+      a.findViewById(R.id.import_save).performClick();
+      AlertDialog d = ShadowAlertDialog.getLatestAlertDialog();
+      assertTrue(d.isShowing());
+      d.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+      waitFor(a::isFinishing);
+      assertEquals(6, calls.get());
+    }
+    assertEquals("保留描述", db.list().get(0).description);
+  }
+
+  @Test
+  public void retryBatchUsesOnlyCurrentPhotoAndHonorsOfflineChoice() throws Exception {
+    configureOnline();
+    var calls = new java.util.concurrent.atomic.AtomicInteger();
+    app.newOcrClient =
+        () -> {
+          throw new AssertionError("No batch consent");
+        };
+    app.newTextReader = () -> file -> "描述" + calls.incrementAndGet();
+    try (var c =
+        openBatch(
+            Arrays.asList(localPhoto("DCIM/A/"), localPhoto("DCIM/B/")), "com.tencent.mobileqq")) {
+      SaveActivity a = c.get();
+      waitFor(
+          () ->
+              ShadowAlertDialog.getLatestAlertDialog() != null
+                  && ShadowAlertDialog.getLatestAlertDialog().isShowing());
+      ShadowAlertDialog.getLatestAlertDialog()
+          .getButton(AlertDialog.BUTTON_NEGATIVE)
+          .performClick();
+      waitFor(() -> a.findViewById(R.id.ocr_results).isShown());
+      a.findViewById(R.id.ocr_results).performClick();
+      Dialog list = ShadowDialog.getLatestDialog();
+      ListView rows = list.findViewById(R.id.ocr_results_list);
+      waitFor(() -> rows.getChildCount() == 2);
+      rows.performItemClick(rows.getChildAt(0), 0, 0);
+      Dialog d = ShadowDialog.getLatestDialog();
+      EditText input = d.findViewById(R.id.ocr_edit);
+      assertEquals("描述1", input.getText().toString());
+      d.findViewById(R.id.ocr_retry).performClick();
+      waitFor(() -> d.findViewById(R.id.ocr_apply).isShown());
+      assertEquals("描述1", input.getText().toString());
+      d.findViewById(R.id.batch_next).performClick();
+      assertFalse(d.findViewById(R.id.ocr_apply).isShown());
+      assertEquals("描述2", input.getText().toString());
+      d.findViewById(R.id.batch_prev).performClick();
+      assertTrue(d.findViewById(R.id.ocr_apply).isShown());
+      Shadows.shadowOf(Looper.getMainLooper()).idleFor(350, TimeUnit.MILLISECONDS);
+      screenshot(d.getWindow().getDecorView(), "retry-batch");
+      d.findViewById(R.id.ocr_apply).performClick();
+      assertEquals("描述3", input.getText().toString());
+      d.findViewById(R.id.batch_next).performClick();
+      d.findViewById(R.id.batch_prev).performClick();
+      d.findViewById(R.id.ocr_undo).performClick();
+      assertEquals("描述1", input.getText().toString());
+      d.findViewById(R.id.ocr_retry).performClick();
+      waitFor(() -> d.findViewById(R.id.ocr_apply).isShown());
+      d.findViewById(R.id.ocr_apply).performClick();
+      d.dismiss();
+      list.dismiss();
+      waitFor(() -> !list.isShowing());
+      fillPhoto(a).performClick();
+      waitFor(a::isFinishing);
+    }
+    assertEquals(4, calls.get());
+    assertEquals(1, Tags.filter(db.list(), "猫猫 描述4").size());
+    assertEquals(1, Tags.filter(db.list(), "开心 描述2").size());
+  }
+
+  @Test
+  public void retryCancelledOrLateResponseNeverMutatesAnotherPhoto() throws Exception {
+    var gate = new java.util.concurrent.CountDownLatch(1);
+    var calls = new java.util.concurrent.atomic.AtomicInteger();
+    var released = new java.util.concurrent.atomic.AtomicInteger();
+    app.ocr.setMode(OcrSettings.Mode.OFF);
+    app.newTextReader =
+        () ->
+            new TextScan.Reader() {
+              public String read(File f) throws Exception {
+                calls.incrementAndGet();
+                gate.await(5, TimeUnit.SECONDS);
+                return "过期结果";
+              }
+
+              public void close() {
+                released.incrementAndGet();
+              }
+            };
+    try (var c =
+        openBatch(
+            Arrays.asList(localPhoto("DCIM/A/"), localPhoto("DCIM/B/")), "com.tencent.mobileqq")) {
+      SaveActivity a = c.get();
+      waitFor(() -> a.findViewById(R.id.ocr_results).isShown());
+      a.findViewById(R.id.ocr_results).performClick();
+      Dialog list = ShadowDialog.getLatestDialog();
+      ListView rows = list.findViewById(R.id.ocr_results_list);
+      waitFor(() -> rows.getChildCount() == 2);
+      rows.performItemClick(rows.getChildAt(0), 0, 0);
+      Dialog d = ShadowDialog.getLatestDialog();
+      View retry = d.findViewById(R.id.ocr_retry);
+      retry.performClick();
+      waitFor(() -> calls.get() == 1);
+      retry.performClick();
+      assertFalse(d.findViewById(R.id.ocr_retry_spinner).isShown());
+      retry.performClick();
+      waitFor(() -> calls.get() == 2);
+      d.findViewById(R.id.batch_next).performClick();
+      EditText field = d.findViewById(R.id.ocr_edit);
+      field.setText("另一张");
+      gate.countDown();
+      waitFor(() -> released.get() == 2);
+      assertEquals("另一张", field.getText().toString());
+      assertFalse(d.findViewById(R.id.ocr_apply).isShown());
+      d.findViewById(R.id.batch_prev).performClick();
+      assertEquals("", field.getText().toString());
+      assertFalse(d.findViewById(R.id.ocr_apply).isShown());
+    } finally {
+      gate.countDown();
+    }
+    assertTrue(db.list().isEmpty());
+  }
+
+  @Test
+  public void retryRejectsAReplacedFileBeforeContactingProvider() throws Exception {
+    configureOnline();
+    Sticker item = registerExisting("原文件");
+    app.newOcrClient =
+        () ->
+            new OcrClient(app) {
+              @Override
+              String recognize(String url, String model, String key, String mime, byte[] frame) {
+                throw new AssertionError("Changed image sent to provider");
+              }
+            };
+    try (var c = editSaved(item)) {
+      SaveActivity a = c.get();
+      try (FileOutputStream bytes =
+          new FileOutputStream(album.file(ContentUris.parseId(item.uri)), true)) {
+        bytes.write(1);
+      }
+      a.findViewById(R.id.ocr_retry).performClick();
+      TextView label = a.findViewById(R.id.ocr_retry_status);
+      waitFor(() -> a.getString(R.string.ocr_retry_failed).contentEquals(label.getText()));
+      assertEquals(
+          "保留描述", ((EditText) a.findViewById(R.id.sticker_description)).getText().toString());
+      assertFalse(a.findViewById(R.id.ocr_candidate).isShown());
     }
   }
 

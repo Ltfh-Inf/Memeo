@@ -1,0 +1,6 @@
+{
+  "zh-CN": "• 批量添加时可以选中部分图片加标签。未选中时，标签应用于全部新图。\n• 支持逐张查看和修改描述。识别出的文字可直接保存，缺少信息的图片可以补充或跳过。\n• 批量在线识别可勾选「不再提示」，也可在 AI 服务配置中恢复提醒。\n• 编辑已有表情和逐张核对批量导入的图片时，可重新识别当前图片，对照新旧描述后选择是否替换，也可以撤销。",
+  "zh-TW": "• 批次新增時可以為部分圖片加標籤。未選取時會套用至所有新圖。\n• 可逐張檢視及修改描述。辨識結果可直接儲存，缺少資訊的圖片可以補充或略過。\n• 批次線上辨識可勾選「不再提示」，也可在 AI 服務設定中恢復提醒。\n• 編輯已有表情和逐張檢視批次匯入的圖片時，可重新辨識目前的圖片，比對新舊描述後選擇是否取代，也能復原。",
+  "en": "• Tag all new images or just the ones you select.\n• Review and edit individual descriptions. Recognized text is enough to save an image. Fill in missing details or skip those images.\n• Skip future batch upload prompts for the current AI service and restore them in its settings.\n• Read text again when editing a saved image or reviewing a batch. Compare the result with your current description before replacing it, and undo a replacement if needed.",
+  "ja": "• 一括追加で選択した画像にタグを付けられます。未選択の場合は新規画像すべてに適用します。\n• 画像ごとに説明を確認・編集できます。認識した文字だけでも保存でき、未入力の画像は情報を追加するかスキップできます。\n• オンライン一括認識の確認を省略できます。AI サービス設定で確認を再開できます。\n• 保存済みの画像の編集時と一括追加の確認時に、画像ごとに再認識できます。説明を比較してから置き換え、取り消すこともできます。"
+}

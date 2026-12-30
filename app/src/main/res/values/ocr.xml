@@ -8,17 +8,29 @@
     <string name="ocr_batch_offline">Offline %1$d/%2$d</string>
     <string name="ocr_confirm_batch">Send the new images (%1$d) to %2$s for text recognition? Your provider may charge per request. Saved images are skipped. You can use offline recognition just for this batch.</string>
     <string name="ocr_fallback">Online recognition unavailable. Switched to offline.</string>
-    <string name="ocr_batch">Recognize text in this batch</string>
-    <string name="ocr_shared">New images share tags and get individual descriptions. Saved files are skipped.</string>
-    <string name="ocr_move">Eligible originals move to memeo. Text is recognized per image. Saved files are skipped.</string>
-    <string name="ocr_batch_hint">Leave blank for individual recognition or enter a shared description</string>
+    <string name="ocr_batch">Recognize text</string>
     <string name="ocr_reading">Reading offline…</string>
     <string name="ocr_failed">Couldn’t read text. Enter it manually.</string>
     <string name="ocr_empty">No text found</string>
-    <string name="ocr_progress">Processed %1$d of %2$d</string>
-    <string name="ocr_review">Review</string>
+    <string name="ocr_review">Review &amp; edit</string>
     <string name="ocr_results">Recognized text</string>
-    <string name="ocr_edit_hint">Tap an image to edit its description for this import.</string>
-    <string name="ocr_privacy">By default, PaddleOCR reads text on your device without uploading images. If you choose Online and save a provider, new images are sent to that service when added. Only the first frame of an animation is sent. Memeo asks before sending a batch. The provider may retain images or charge fees. Choose Offline or Off in Settings to stop uploads.</string>
+    <string name="ocr_privacy">By default, PaddleOCR reads text on your device without uploading images. If you choose Online and save a provider, new images are sent to that service when added. Only the first frame of an animation is sent. Memeo asks before sending a batch by default. You can restore the prompt in AI service settings. The provider may retain images or charge fees. Choose Offline or Off in Settings to stop uploads.</string>
     <string name="ocr_fallback_detail" translatable="false">%1$s · %2$s</string>
+    <string name="ocr_retry">Read again</string>
+    <string name="ocr_retry_cancel">Cancel</string>
+    <string name="ocr_retry_online">Online · Sends this image to your provider. Fees may apply.</string>
+    <string name="ocr_retry_local">Offline · Only the description changes</string>
+    <string name="ocr_retry_empty">No text found. Original kept.</string>
+    <string name="ocr_retry_same">The text matches your current description.</string>
+    <string name="ocr_retry_failed">Recognition failed. Original kept.</string>
+    <string name="ocr_undo">Undo replacement</string>
+    <string name="ocr_new_text">New result</string>
+    <string name="ocr_keep">Keep original</string>
+    <string name="ocr_apply">Use new result</string>
+    <string name="ocr_applied">Replaced. Save to confirm.</string>
+    <string name="ocr_restored">Previous description restored</string>
+    <string name="ocr_kept">Current description kept</string>
+    <string name="ocr_save_title">Keep the current description?</string>
+    <string name="ocr_save_message">The new result is not applied. Saving now will keep the text in the description field.</string>
+    <string name="ocr_save_current">Save current text</string>
 </resources>
