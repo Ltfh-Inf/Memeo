@@ -19,6 +19,9 @@
     <item type="id" name="import_cancel" />
     <item type="id" name="import_action" />
     <item type="id" name="import_dropdown" />
+    <item type="id" name="media_access" />
+    <item type="id" name="media_status" />
+    <item type="id" name="media_skip" />
     <item type="id" name="language_dropdown" />
     <item type="id" name="language_system" />
     <item type="id" name="language_hans" />

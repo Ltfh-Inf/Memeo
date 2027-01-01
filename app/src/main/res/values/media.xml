@@ -1,0 +1,14 @@
+<resources>
+    <string name="media_settings">Media management</string>
+    <string name="media_detail">Fewer prompts when moving photos</string>
+    <string name="media_off">Off</string>
+    <string name="media_on">On</string>
+    <string name="media_partial">Incomplete</string>
+    <string name="media_title">Fewer confirmation prompts</string>
+    <string name="media_explanation">Media management can reduce prompts when moving photos to the “memeo” album. You can still import photos without it.\n\nThis requires access to all photos and their embedded location data. It also lets Memeo change or delete media files on your device.</string>
+    <string name="media_skip">Do not ask again</string>
+    <string name="media_later">Not now</string>
+    <string name="media_allow">Set up</string>
+    <string name="media_need_photos">In system settings, allow Memeo to access all photos and their embedded location data.</string>
+    <string name="media_unavailable">Could not open media management settings on this device.</string>
+</resources>

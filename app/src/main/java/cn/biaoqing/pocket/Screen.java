@@ -39,6 +39,7 @@ abstract class Screen extends Activity {
   }
 
   Ui ui;
+  MediaAccess mediaAccess;
   Pocket pocket;
   Runnable afterGrant;
   private AlertDialog deleteDialog;
@@ -71,6 +72,7 @@ abstract class Screen extends Activity {
   @Override
   protected void onActivityResult(int code, int result, Intent data) {
     super.onActivityResult(code, result, data);
+    mediaAccess.onActivityResult(code);
     if (code == WRITE_ITEM && writeResult != null) {
       Consumer<Boolean> done = writeResult;
       writeResult = null;
@@ -236,7 +238,14 @@ abstract class Screen extends Activity {
   }
 
   @Override
+  protected void onSaveInstanceState(Bundle state) {
+    mediaAccess.save(state);
+    super.onSaveInstanceState(state);
+  }
+
+  @Override
   protected void onDestroy() {
+    mediaAccess.close();
     if (deleteDialog != null) deleteDialog.dismiss();
     super.onDestroy();
   }
@@ -245,6 +254,7 @@ abstract class Screen extends Activity {
   protected void onCreate(Bundle state) {
     super.onCreate(state);
     ui = new Ui(this);
+    mediaAccess = new MediaAccess(this, state);
     pocket = Pocket.get(this);
   }
 
@@ -261,6 +271,7 @@ abstract class Screen extends Activity {
   @Override
   public void onRequestPermissionsResult(int code, String[] permissions, int[] grants) {
     super.onRequestPermissionsResult(code, permissions, grants);
+    mediaAccess.onPermissionsResult(code);
     if (code == 98 && afterGrant != null) {
       Runnable job = afterGrant;
       afterGrant = null;

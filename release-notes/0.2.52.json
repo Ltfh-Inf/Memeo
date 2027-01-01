@@ -1,0 +1,6 @@
+{
+  "zh-CN": "• 普通编辑和批量逐张编辑时，点「重新识别」，空白描述框会直接填入识别结果，支持撤销。已有文字时仍可先对照再决定是否替换。\n• 在支持的 Android 12 及以上设备上，可选开启「媒体管理权限」，减少移动相册原图时的系统确认。不开启也能继续导入。",
+  "zh-TW": "• 編輯表情或逐張編輯批次匯入的圖片時，點「重新辨識」會將結果直接填入空白描述欄，並可復原。已有文字時仍可先比對再決定是否取代。\n• 在支援的 Android 12 以上裝置上，可選擇開啟「媒體管理權限」，減少移動相簿原圖時的系統確認。不開啟也能繼續匯入。",
+  "en": "• In both editors, reading text again now fills a blank description automatically. You can undo the fill. If the field already contains text, compare the result before replacing it.\n• On supported devices running Android 12 or later, you can enable media management to reduce prompts when moving photos. This is optional.",
+  "ja": "• 保存済みの画像の編集時と一括追加の確認時に、再認識した文字が空欄の説明に自動で入ります。入力は取り消せます。説明がある場合は、内容を比較してから置き換えられます。\n• Android 12 以降の対応端末では、メディア管理を許可すると、元の画像を移動する際の確認を減らせます。許可しなくても取り込めます。"
+}

@@ -1,0 +1,14 @@
+<resources>
+    <string name="media_settings">メディア管理権限</string>
+    <string name="media_detail">画像を移動する際の確認を減らします</string>
+    <string name="media_off">オフ</string>
+    <string name="media_on">オン</string>
+    <string name="media_partial">一部許可</string>
+    <string name="media_title">確認の回数を減らす</string>
+    <string name="media_explanation">メディア管理を許可すると、元の画像を「memeo」アルバムに移動する際の確認を減らせます。許可しなくても取り込めます。\n\nすべての写真と写真に含まれる位置情報へのアクセスが必要です。また、Memeo が端末内のメディアファイルを変更、削除できるようになります。</string>
+    <string name="media_skip">今後は表示しない</string>
+    <string name="media_later">今はしない</string>
+    <string name="media_allow">設定に進む</string>
+    <string name="media_need_photos">端末のアプリ設定で、Memeo にすべての写真と写真に含まれる位置情報へのアクセスを許可してください。</string>
+    <string name="media_unavailable">この端末ではメディア管理設定を開けませんでした。</string>
+</resources>

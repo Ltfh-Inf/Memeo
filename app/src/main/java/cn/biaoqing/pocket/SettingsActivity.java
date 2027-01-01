@@ -9,7 +9,7 @@ import android.widget.*;
 import cn.biaoqing.pocket.PhotoImport.Policy;
 
 public final class SettingsActivity extends Screen {
-  private TextView selector, language;
+  private TextView selector, language, mediaStatus;
   private TextView recognize, model;
   private LinearLayout service;
   private Switch autoCheck;
@@ -38,6 +38,10 @@ public final class SettingsActivity extends Screen {
     content.setGravity(Gravity.CENTER_HORIZONTAL);
     ui.gap(content, 16);
     selector = addRow(content, R.string.import_settings, R.id.import_dropdown);
+    if (mediaAccess.supported()) {
+      ui.gap(content, 10);
+      addMediaAccess(content);
+    }
     ui.gap(content, 10);
     language = addRow(content, R.string.language, R.id.language_dropdown);
     ui.gap(content, 10);
@@ -106,6 +110,27 @@ public final class SettingsActivity extends Screen {
     ui.root(this, root);
   }
 
+  private void addMediaAccess(LinearLayout content) {
+    LinearLayout row = ui.box(false);
+    row.setId(R.id.media_access);
+    row.setBackground(ui.round(WHITE, 20));
+    row.setPadding(ui.dp(18), ui.dp(14), ui.dp(12), ui.dp(14));
+    LinearLayout copy = ui.box(true);
+    copy.addView(ui.text(getString(R.string.media_settings), 16, INK, true));
+    ui.gap(copy, 6);
+    copy.addView(ui.text(getString(R.string.media_detail), 13, MUTED, false));
+    ui.fill(row, copy, WRAP_CONTENT);
+    ui.gap(row, 8);
+    mediaStatus = ui.text("", 14, MUTED, false);
+    mediaStatus.setId(R.id.media_status);
+    mediaStatus.setMaxWidth(ui.dp(100));
+    row.addView(mediaStatus, WRAP_CONTENT, WRAP_CONTENT);
+    row.addView(ui.logo(R.drawable.ic_info_next), ui.dp(22), ui.dp(22));
+    row.setFocusable(true);
+    row.setOnClickListener(v -> mediaAccess.fromSettings());
+    ui.block(content, row, WRAP_CONTENT);
+  }
+
   private Switch addSwitch(LinearLayout content, int label, int detail, int id) {
     LinearLayout row = ui.box(false);
     row.setBackground(ui.round(WHITE, 20));
@@ -158,6 +183,7 @@ public final class SettingsActivity extends Screen {
   }
 
   private void showCurrent() {
+    if (mediaStatus != null) mediaStatus.setText(mediaAccess.status());
     OcrSettings.Mode mode = pocket.ocr.mode();
     recognize.setText(mode.label);
     recognize.setContentDescription(getString(R.string.ocr_title) + " · " + getString(mode.label));

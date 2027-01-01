@@ -952,8 +952,8 @@ public final class SaveActivity extends EntryActivity {
               if (!dialog.isShowing() || isFinishing() || isDestroyed()) return;
               Policy choice = choices.selected();
               if (remember.isChecked()) PhotoImport.setGalleryDefault(this, choice);
-              applyChoice(choice, format);
               dialog.dismiss();
+              applyChoice(choice, format);
             });
     ok.setId(R.id.import_confirm);
     ui.fill(actions, ok, ui.dp(48));
@@ -971,19 +971,25 @@ public final class SaveActivity extends EntryActivity {
   }
 
   private void applyChoice(Policy choice, String format) {
+    if (choice == Policy.MOVE) {
+      confirmedPhoto = photoKey();
+      mediaAccess.beforeMove(() -> startEditing(choice, format));
+    } else {
+      copyInstead = photoKey();
+      startEditing(choice, format);
+    }
+  }
+
+  private void startEditing(Policy choice, String format) {
     if (grid != null) {
       batchPolicy = choice;
-      if (choice == Policy.MOVE) confirmedPhoto = batchKey;
-      else copyInstead = batchKey;
       selectionChanged();
       return;
     }
     if (choice == Policy.COPY) {
-      copyInstead = photoKey();
       source = PhotoImport.COPY;
       status.setText(getString(R.string.new_image, format));
     } else if (choice == Policy.MOVE) {
-      confirmedPhoto = photoKey();
       status.setText(getString(R.string.move_image, format));
     } else throw new IllegalArgumentException();
     enableEditor();

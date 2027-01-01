@@ -1,0 +1,14 @@
+<resources>
+    <string name="media_settings">媒体管理权限</string>
+    <string name="media_detail">移动图片时减少系统确认</string>
+    <string name="media_off">未开启</string>
+    <string name="media_on">已开启</string>
+    <string name="media_partial">部分开启</string>
+    <string name="media_title">减少重复确认</string>
+    <string name="media_explanation">移动原图到「memeo」相册时，开启媒体管理权限可以减少系统确认。不开启也能继续导入。\n\n开启需要允许访问所有照片和照片中的位置信息，并允许 Memeo 修改或删除设备上的媒体文件。</string>
+    <string name="media_skip">不再提示</string>
+    <string name="media_later">暂不开启</string>
+    <string name="media_allow">前往授权</string>
+    <string name="media_need_photos">请在系统的 Memeo 应用权限中允许访问所有照片和照片中的位置信息</string>
+    <string name="media_unavailable">此设备暂时无法打开媒体管理设置</string>
+</resources>

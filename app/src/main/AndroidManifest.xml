@@ -8,12 +8,21 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28"/>
-    <!-- Only requested when a selected original would otherwise disappear after import. -->
+    <!-- Read access for imported originals or optional media management. -->
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"/>
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES"/>
     <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED"/>
-    <!-- Resolve only image pickers, including gallery apps with a multi-select content picker. -->
+    <!-- Optional Android 12+ access to reduce repeated write confirmations. -->
+    <uses-permission android:name="android.permission.MANAGE_MEDIA"/>
+    <uses-permission android:name="android.permission.ACCESS_MEDIA_LOCATION"/>
     <queries>
+        <intent>
+            <action android:name="android.settings.REQUEST_MANAGE_MEDIA"/>
+        </intent>
+        <intent>
+            <action android:name="android.settings.REQUEST_MANAGE_MEDIA"/>
+            <data android:scheme="package"/>
+        </intent>
         <intent>
             <action android:name="android.intent.action.PICK"/>
             <data android:mimeType="image/*"/>

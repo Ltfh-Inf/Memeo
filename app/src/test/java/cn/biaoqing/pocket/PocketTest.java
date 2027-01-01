@@ -606,6 +606,12 @@ public class PocketTest {
   }
 
   private void registerGallery(String packageName, String action) {
+    Intent intent = new Intent(action).setType("image/*");
+    if (Intent.ACTION_GET_CONTENT.equals(action)) intent.addCategory(Intent.CATEGORY_OPENABLE);
+    registerSystemHandler(packageName, intent);
+  }
+
+  private void registerSystemHandler(String packageName, Intent intent) {
     android.content.pm.ResolveInfo appInfo = new android.content.pm.ResolveInfo();
     appInfo.activityInfo = new android.content.pm.ActivityInfo();
     appInfo.activityInfo.packageName = packageName;
@@ -615,8 +621,6 @@ public class PocketTest {
     appInfo.activityInfo.applicationInfo.packageName = packageName;
     appInfo.activityInfo.applicationInfo.flags |= android.content.pm.ApplicationInfo.FLAG_SYSTEM;
     appInfo.isDefault = true;
-    Intent intent = new Intent(action).setType("image/*");
-    if (Intent.ACTION_GET_CONTENT.equals(action)) intent.addCategory(Intent.CATEGORY_OPENABLE);
     Shadows.shadowOf(app.getPackageManager()).addResolveInfoForIntent(intent, appInfo);
   }
 
@@ -1369,6 +1373,267 @@ public class PocketTest {
         assertEquals("DCIM/Camera/", album.rows.get(1L).getAsString("relative_path"));
         assertArrayEquals(png, Files.readAllBytes(album.file(1).toPath()));
       }
+    }
+  }
+
+  private void mediaManagement(boolean allowed) {
+    Shadows.shadowOf(app.getSystemService(AppOpsManager.class))
+        .setMode(
+            AppOpsManager.permissionToOp(android.Manifest.permission.MANAGE_MEDIA),
+            app.getApplicationInfo().uid,
+            app.getPackageName(),
+            allowed ? AppOpsManager.MODE_ALLOWED : AppOpsManager.MODE_IGNORED);
+    assertEquals(allowed, android.provider.MediaStore.canManageMedia(app));
+  }
+
+  private void supportMediaSettings(boolean specific) {
+    Intent intent = new Intent(android.provider.Settings.ACTION_REQUEST_MANAGE_MEDIA);
+    if (specific) intent.setData(Uri.parse("package:" + app.getPackageName()));
+    registerSystemHandler("com.android.settings", intent);
+    mediaManagement(false);
+  }
+
+  private AlertDialog mediaPrompt() throws Exception {
+    waitFor(
+        () ->
+            ShadowAlertDialog.getLatestAlertDialog() != null
+                && ShadowAlertDialog.getLatestAlertDialog().isShowing());
+    return ShadowAlertDialog.getLatestAlertDialog();
+  }
+
+  @Test
+  public void mediaMoveCanSkipGuideAndStillUseNormalWriteConfirmation() throws Exception {
+    supportMediaSettings(true);
+    Uri photo = localPhoto("DCIM/Camera/");
+    try (var c = openPhoto(photo, app.getPackageName())) {
+      SaveActivity a = c.get();
+      chooseMove(a);
+      AlertDialog prompt = mediaPrompt();
+      assertFalse(a.findViewById(R.id.import_save).isEnabled());
+      assertNull(Shadows.shadowOf(a).getLastRequestedPermission());
+      View view = prompt.getWindow().getDecorView();
+      waitFor(() -> view.getWidth() > 0);
+      screenshot(view, "media-guide");
+      CheckBox skip = prompt.findViewById(R.id.media_skip);
+      assertFalse(skip.isChecked());
+      skip.performClick();
+      prompt.getButton(DialogInterface.BUTTON_NEGATIVE).performClick();
+      fillPhoto(a);
+      assertNull(Shadows.shadowOf(a).getLastRequestedPermission());
+      assertNull(Shadows.shadowOf(a).getNextStartedActivityForResult());
+      assertEquals(Policy.ASK, PhotoImport.galleryDefault(app));
+      assertEquals(0, album.moves);
+    }
+    PhotoImport.setGalleryDefault(app, Policy.MOVE);
+    album.denyMove = album.enableWritePrompt = true;
+    try (var c = openPhoto(photo, app.getPackageName())) {
+      SaveActivity a = c.get();
+      fillPhoto(a).performClick();
+      waitFor(() -> Shadows.shadowOf(a).getLastIntentSenderRequest() != null);
+      assertEquals(photo, album.requestedItems.getItemAt(0).getUri());
+      a.onActivityResult(
+          Shadows.shadowOf(a).getLastIntentSenderRequest().requestCode,
+          Activity.RESULT_CANCELED,
+          null);
+      assertEquals(0, album.moves);
+    }
+    try (var c = Robolectric.buildActivity(SettingsActivity.class).setup().visible()) {
+      SettingsActivity a = c.get();
+      assertEquals("未开启", ((TextView) a.findViewById(R.id.media_status)).getText().toString());
+      screenshot(a.findViewById(android.R.id.content), "media-settings");
+      a.findViewById(R.id.media_access).performClick();
+      AlertDialog prompt = mediaPrompt();
+      assertNull(prompt.findViewById(R.id.media_skip));
+      prompt.getButton(DialogInterface.BUTTON_NEGATIVE).performClick();
+    }
+  }
+
+  @Test
+  public void mediaMoveGrantWaitsForReturnAndDoesNotSaveOnItsOwn() throws Exception {
+    supportMediaSettings(true);
+    PhotoImport.setGalleryDefault(app, Policy.MOVE);
+    Uri photo = localPhoto("DCIM/A/");
+    Bundle saved = new Bundle();
+    int requestCode;
+    try (var c = openPhoto(photo, "com.sec.android.gallery3d")) {
+      SaveActivity a = c.get();
+      mediaPrompt().getButton(DialogInterface.BUTTON_POSITIVE).performClick();
+      waitFor(() -> Shadows.shadowOf(a).getLastRequestedPermission() != null);
+      var request = Shadows.shadowOf(a).getLastRequestedPermission();
+      var runtime = Shadows.shadowOf(a).getNextStartedActivityForResult();
+      assertEquals(request.requestCode, runtime.requestCode);
+      assertEquals("android.content.pm.action.REQUEST_PERMISSIONS", runtime.intent.getAction());
+      var permissions = Arrays.asList(request.requestedPermissions);
+      assertTrue(permissions.contains(android.Manifest.permission.READ_MEDIA_IMAGES));
+      assertTrue(permissions.contains(android.Manifest.permission.ACCESS_MEDIA_LOCATION));
+      assertEquals(
+          Build.VERSION.SDK_INT >= 34,
+          permissions.contains(android.Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED));
+      assertNull(Shadows.shadowOf(a).getNextStartedActivityForResult());
+      Shadows.shadowOf((Application) app).grantPermissions(request.requestedPermissions);
+      a.onRequestPermissionsResult(
+          request.requestCode, request.requestedPermissions, new int[permissions.size()]);
+      var intent = Shadows.shadowOf(a).getNextStartedActivityForResult();
+      assertNotNull(intent);
+      assertEquals(
+          android.provider.Settings.ACTION_REQUEST_MANAGE_MEDIA, intent.intent.getAction());
+      assertEquals("package:" + app.getPackageName(), intent.intent.getDataString());
+      assertFalse(a.findViewById(R.id.import_save).isEnabled());
+      requestCode = intent.requestCode;
+      c.saveInstanceState(saved);
+    }
+    mediaManagement(true);
+    try (var c = openPhoto(photo, "com.sec.android.gallery3d", saved)) {
+      SaveActivity a = c.get();
+      a.onActivityResult(requestCode, Activity.RESULT_CANCELED, null);
+      fillPhoto(a);
+      assertNull(Shadows.shadowOf(a).getLastRequestedPermission());
+      assertEquals(0, album.moves);
+      assertEquals(R.string.media_on, a.mediaAccess.status());
+    }
+    try (var c = openPhoto(photo, app.getPackageName())) {
+      SaveActivity a = c.get();
+      fillPhoto(a).performClick();
+      waitFor(a::isFinishing);
+      assertEquals(1, album.moves);
+    }
+  }
+
+  @Test
+  public void mediaBatchOneGuideAndDeniedOrPartialAccessStillAllowsEditing() throws Exception {
+    supportMediaSettings(false);
+    PhotoImport.setGalleryDefault(app, Policy.MOVE);
+    Uri first = localPhoto("DCIM/A/"), second = localPhoto("DCIM/B/");
+    try (var c = openBatch(Arrays.asList(first, second), app.getPackageName())) {
+      SaveActivity a = c.get();
+      AlertDialog prompt = mediaPrompt();
+      prompt.getButton(DialogInterface.BUTTON_POSITIVE).performClick();
+      waitFor(() -> Shadows.shadowOf(a).getLastRequestedPermission() != null);
+      var request = Shadows.shadowOf(a).getLastRequestedPermission();
+      var runtime = Shadows.shadowOf(a).getNextStartedActivityForResult();
+      assertEquals(request.requestCode, runtime.requestCode);
+      assertEquals("android.content.pm.action.REQUEST_PERMISSIONS", runtime.intent.getAction());
+      if (Build.VERSION.SDK_INT >= 34)
+        Shadows.shadowOf((Application) app)
+            .grantPermissions(android.Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED);
+      a.onRequestPermissionsResult(
+          request.requestCode, request.requestedPermissions, new int[] {-1});
+      fillPhoto(a);
+      assertSame(prompt, ShadowAlertDialog.getLatestAlertDialog());
+      assertNull(Shadows.shadowOf(a).getNextStartedActivityForResult());
+      assertEquals(0, album.moves);
+    }
+    try (var c = openPhoto(first, app.getPackageName())) {
+      mediaPrompt().cancel();
+      fillPhoto(c.get());
+      assertEquals(0, album.moves);
+    }
+  }
+
+  @Test
+  public void mediaAccessNotOfferedForCopyChatOrRegisteredImages() throws Exception {
+    supportMediaSettings(true);
+    Uri photo = localPhoto("DCIM/Camera/");
+    PhotoImport.setGalleryDefault(app, Policy.COPY);
+    try (var c = openPhoto(photo, app.getPackageName())) {
+      fillPhoto(c.get());
+      assertNull(Shadows.shadowOf(c.get()).getLastRequestedPermission());
+    }
+    PhotoImport.setGalleryDefault(app, Policy.MOVE);
+    try (var c = openPhoto(photo, "com.tencent.mm")) {
+      fillPhoto(c.get());
+    }
+    try (var c = openPhoto(registerExisting("已有").uri, app.getPackageName())) {
+      fillPhoto(c.get());
+    }
+    assertNull(ShadowAlertDialog.getLatestAlertDialog());
+  }
+
+  @Test
+  public void mediaSettingsFallBackToListAndRefreshAfterPermissionChanges() throws Exception {
+    supportMediaSettings(false);
+    Shadows.shadowOf((Application) app)
+        .grantPermissions(
+            android.Manifest.permission.READ_MEDIA_IMAGES,
+            android.Manifest.permission.ACCESS_MEDIA_LOCATION);
+    try (var c = Robolectric.buildActivity(SettingsActivity.class).setup().visible()) {
+      SettingsActivity a = c.get();
+      TextView status = a.findViewById(R.id.media_status);
+      a.findViewById(R.id.media_access).performClick();
+      mediaPrompt().getButton(DialogInterface.BUTTON_POSITIVE).performClick();
+      Shadows.shadowOf(Looper.getMainLooper()).idle();
+      var intent = Shadows.shadowOf(a).getNextStartedActivityForResult();
+      assertNotNull(intent);
+      assertEquals(
+          android.provider.Settings.ACTION_REQUEST_MANAGE_MEDIA, intent.intent.getAction());
+      assertNull(intent.intent.getData());
+      assertNull(Shadows.shadowOf(a).getLastRequestedPermission());
+      c.pause();
+      mediaManagement(true);
+      a.onActivityResult(intent.requestCode, Activity.RESULT_CANCELED, null);
+      c.resume();
+      assertEquals("已开启", status.getText().toString());
+      a.findViewById(R.id.media_access).performClick();
+      assertNotNull(Shadows.shadowOf(a).getNextStartedActivityForResult());
+      c.pause();
+      Shadows.shadowOf((Application) app)
+          .denyPermissions(android.Manifest.permission.ACCESS_MEDIA_LOCATION);
+      c.resume();
+      assertEquals("部分开启", status.getText().toString());
+      c.pause();
+      mediaManagement(false);
+      c.resume();
+      assertEquals("未开启", status.getText().toString());
+    }
+  }
+
+  @Test
+  public void mediaMoveDeniedInSystemSettingsResumesEditorOnce() throws Exception {
+    supportMediaSettings(true);
+    Shadows.shadowOf((Application) app)
+        .grantPermissions(
+            android.Manifest.permission.READ_MEDIA_IMAGES,
+            android.Manifest.permission.ACCESS_MEDIA_LOCATION);
+    try (var c = openPhoto(localPhoto("DCIM/Camera/"), app.getPackageName())) {
+      SaveActivity a = c.get();
+      chooseMove(a);
+      AlertDialog prompt = mediaPrompt();
+      prompt.getButton(DialogInterface.BUTTON_POSITIVE).performClick();
+      Shadows.shadowOf(Looper.getMainLooper()).idle();
+      var intent = Shadows.shadowOf(a).getNextStartedActivityForResult();
+      assertNotNull(intent);
+      assertFalse(a.findViewById(R.id.import_save).isEnabled());
+      a.onActivityResult(intent.requestCode, Activity.RESULT_CANCELED, null);
+      fillPhoto(a);
+      assertSame(prompt, ShadowAlertDialog.getLatestAlertDialog());
+      assertNull(Shadows.shadowOf(a).getNextStartedActivityForResult());
+      assertEquals(R.string.media_off, a.mediaAccess.status());
+      assertEquals(0, album.moves);
+    }
+  }
+
+  @Test
+  public void mediaSettingsHiddenWithoutSystemHandler() {
+    try (var c = Robolectric.buildActivity(SettingsActivity.class).setup().visible()) {
+      assertNull(c.get().findViewById(R.id.media_access));
+    }
+  }
+
+  @Test
+  @Config(sdk = 32)
+  public void mediaManagementOnAndroid12RequestsLegacyReadAndPhotoLocationOnly() throws Exception {
+    supportMediaSettings(true);
+    try (var c = Robolectric.buildActivity(SettingsActivity.class).setup().visible()) {
+      SettingsActivity a = c.get();
+      a.findViewById(R.id.media_access).performClick();
+      mediaPrompt().getButton(DialogInterface.BUTTON_POSITIVE).performClick();
+      waitFor(() -> Shadows.shadowOf(a).getLastRequestedPermission() != null);
+      assertArrayEquals(
+          new String[] {
+            android.Manifest.permission.READ_EXTERNAL_STORAGE,
+            android.Manifest.permission.ACCESS_MEDIA_LOCATION
+          },
+          Shadows.shadowOf(a).getLastRequestedPermission().requestedPermissions);
     }
   }
 
@@ -5164,6 +5429,72 @@ public class PocketTest {
   }
 
   @Test
+  public void retrySavedFillsBlankDraftWithUndoAndOnlyCommitsOnSave() throws Exception {
+    Sticker item = registerExisting("猫猫");
+    db.edit(item, item.tags, "");
+    app.newTextReader = () -> file -> "贴贴～";
+    try (var c = editSaved(item)) {
+      SaveActivity a = c.get();
+      EditText note = a.findViewById(R.id.sticker_description);
+      View retry = a.findViewById(R.id.ocr_retry);
+      assertEquals(0, note.length());
+      retry.performClick();
+      waitFor(() -> "贴贴".contentEquals(note.getText()));
+      assertFalse(a.findViewById(R.id.ocr_candidate).isShown());
+      assertTrue(a.findViewById(R.id.ocr_undo).isShown());
+      assertEquals("", db.list().get(0).description);
+      a.findViewById(R.id.ocr_undo).performClick();
+      assertEquals(0, note.length());
+      note.setText("　 \n");
+      retry.performClick();
+      waitFor(() -> "贴贴".contentEquals(note.getText()));
+      assertFalse(a.findViewById(R.id.ocr_apply).isShown());
+      a.findViewById(R.id.import_save).performClick();
+      waitFor(a::isFinishing);
+    }
+    Sticker updated = db.list().get(0);
+    assertEquals("贴贴", updated.description);
+    assertEquals(item.tags, updated.tags);
+    assertEquals(1, updated.uses);
+  }
+
+  @Test
+  public void retryBatchFillsOnlyTheBlankPhotoAndKeepsItAcrossNavigation() throws Exception {
+    app.ocr.setMode(OcrSettings.Mode.OFF);
+    app.newTextReader = () -> file -> "好耶！";
+    try (var c =
+        openBatch(
+            Arrays.asList(localPhoto("DCIM/A/"), localPhoto("DCIM/B/")), "com.tencent.mobileqq")) {
+      SaveActivity a = c.get();
+      waitFor(() -> a.findViewById(R.id.ocr_results).isShown());
+      a.findViewById(R.id.ocr_results).performClick();
+      Dialog list = ShadowDialog.getLatestDialog();
+      ListView rows = list.findViewById(R.id.ocr_results_list);
+      waitFor(() -> rows.getChildCount() == 2);
+      rows.performItemClick(rows.getChildAt(0), 0, 0);
+      Dialog page = ShadowDialog.getLatestDialog();
+      EditText field = page.findViewById(R.id.ocr_edit);
+      page.findViewById(R.id.ocr_retry).performClick();
+      waitFor(() -> "好耶".contentEquals(field.getText()));
+      assertFalse(page.findViewById(R.id.ocr_apply).isShown());
+      page.findViewById(R.id.batch_next).performClick();
+      assertEquals(0, field.length());
+      field.setText("手写！");
+      page.findViewById(R.id.batch_prev).performClick();
+      assertEquals("好耶", field.getText().toString());
+      assertTrue(page.findViewById(R.id.ocr_undo).isShown());
+      page.dismiss();
+      list.dismiss();
+      waitFor(() -> !list.isShowing());
+      a.findViewById(R.id.import_save).performClick();
+      waitFor(a::isFinishing);
+      assertEquals(2, db.list().size());
+      assertEquals(1, Tags.filter(db.list(), "好耶").size());
+      assertEquals(1, Tags.filter(db.list(), "手写！").size());
+    }
+  }
+
+  @Test
   public void retrySavedOnlyReplacesTheDraftAfterConfirmationAndCanUndoAcrossRotation()
       throws Exception {
     Sticker item = registerExisting("大肥鱼 可爱 鲸鱼");
@@ -5189,6 +5520,7 @@ public class PocketTest {
       View retry = a.findViewById(R.id.ocr_retry);
       waitFor(() -> retry.getWidth() > 0);
       screenshot(a.findViewById(android.R.id.content), "retry-saved");
+      note.setText(""); // Start empty, then type while the reader is busy.
       retry.performClick();
       waitFor(() -> calls.get() == 1 && a.findViewById(R.id.ocr_retry_spinner).isShown());
       note.setText("我刚输入的文字！");

@@ -162,12 +162,18 @@ final class OcrRetry {
           if (job != active || state == null || host.isFinishing() || host.isDestroyed()) return;
           job = null;
           TextScan.Result answer = active.results.get(uri);
+          // Re-read the draft now: the user may have typed or cleared it during recognition.
+          String description = current();
           if (answer == null || answer.digest == null) notice = R.string.ocr_retry_failed;
           else if (answer.text.isEmpty()) notice = R.string.ocr_retry_empty;
-          else if (answer.text.equals(current())) notice = R.string.ocr_retry_same;
+          else if (answer.text.equals(description)) notice = R.string.ocr_retry_same;
           else {
             state.digest = answer.digest;
             state.proposal = answer.text;
+            if (description.isEmpty()) {
+              apply();
+              return;
+            }
           }
           render();
           if (hasProposal())
@@ -224,13 +230,15 @@ final class OcrRetry {
       return;
     }
     boolean canUndo = state.previous != null;
+    boolean filled = canUndo && Tags.cleanDescription(state.previous).isEmpty();
+    undo.setText(filled ? R.string.ocr_undo_fill : R.string.ocr_undo);
     undo.setVisibility(!busy && canUndo ? View.VISIBLE : View.GONE);
     hint.setPadding(ui.dp(busy ? 7 : 1), ui.dp(7), 0, ui.dp(7));
     hint.setTextColor(busy ? VIOLET : MUTED);
     int label = online ? R.string.ocr_retry_online : R.string.ocr_retry_local;
     if (busy) label = R.string.ocr_recognizing;
     else if (notice != 0) label = notice;
-    else if (canUndo) label = R.string.ocr_applied;
+    else if (canUndo) label = filled ? R.string.ocr_filled : R.string.ocr_applied;
     hint.setText(label);
   }
 

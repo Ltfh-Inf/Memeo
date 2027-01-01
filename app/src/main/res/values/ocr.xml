@@ -27,6 +27,8 @@
     <string name="ocr_new_text">New result</string>
     <string name="ocr_keep">Keep original</string>
     <string name="ocr_apply">Use new result</string>
+    <string name="ocr_filled">Description filled in. Save to confirm.</string>
+    <string name="ocr_undo_fill">Undo fill</string>
     <string name="ocr_applied">Replaced. Save to confirm.</string>
     <string name="ocr_restored">Previous description restored</string>
     <string name="ocr_kept">Current description kept</string>

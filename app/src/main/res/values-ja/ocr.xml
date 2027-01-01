@@ -26,6 +26,8 @@
     <string name="ocr_new_text">新しい認識結果</string>
     <string name="ocr_keep">元のまま</string>
     <string name="ocr_apply">結果を使う</string>
+    <string name="ocr_filled">説明を入力しました。保存すると反映されます</string>
+    <string name="ocr_undo_fill">入力を元に戻す</string>
     <string name="ocr_applied">置き換えました。保存すると反映されます</string>
     <string name="ocr_restored">以前の説明に戻しました</string>
     <string name="ocr_kept">現在の説明を保持しました</string>

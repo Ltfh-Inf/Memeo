@@ -26,6 +26,8 @@
     <string name="ocr_new_text">新辨識結果</string>
     <string name="ocr_keep">保留原文</string>
     <string name="ocr_apply">採用新結果</string>
+    <string name="ocr_filled">已填入描述，儲存後生效</string>
+    <string name="ocr_undo_fill">復原填入</string>
     <string name="ocr_applied">已取代描述，儲存後生效</string>
     <string name="ocr_restored">已還原取代前的描述</string>
     <string name="ocr_kept">已保留目前描述</string>
